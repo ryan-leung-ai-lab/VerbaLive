@@ -99,10 +99,34 @@ class CloudOpenAIEngine:
         base_url: Optional[str] = None,
         api_key: Optional[str] = None,
     ) -> TranscriptionResult:
+        wav_bytes = pcm_float32_to_wav_bytes(audio, sample_rate=16000)
+        result = await self.transcribe_file(
+            file_bytes=wav_bytes,
+            filename="audio.wav",
+            content_type="audio/wav",
+            language=language,
+            task=task,
+            model_name=model_name,
+            base_url=base_url,
+            api_key=api_key,
+        )
+        result.duration = float(len(audio)) / 16000.0
+        return result
+
+    async def transcribe_file(
+        self,
+        file_bytes: bytes,
+        filename: str = "audio.wav",
+        content_type: Optional[str] = None,
+        language: Optional[str] = None,
+        task: str = "transcribe",
+        model_name: Optional[str] = None,
+        base_url: Optional[str] = None,
+        api_key: Optional[str] = None,
+    ) -> TranscriptionResult:
         client = self._get_client(base_url, api_key)
         model = (model_name or self.default_model).strip()
-        wav_bytes = pcm_float32_to_wav_bytes(audio, sample_rate=16000)
-        audio_file = ("audio.wav", wav_bytes, "audio/wav")
+        audio_file = (filename or "audio.wav", file_bytes, content_type or "application/octet-stream")
 
         if task == "translate":
             resp = await client.audio.translations.create(
@@ -116,7 +140,7 @@ class CloudOpenAIEngine:
                 "file": audio_file,
                 "response_format": "verbose_json",
             }
-            if language:
+            if language and language != "auto":
                 kwargs["language"] = language
             try:
                 resp = await client.audio.transcriptions.create(**kwargs)
@@ -130,6 +154,7 @@ class CloudOpenAIEngine:
 
         text = getattr(resp, "text", "") or ""
         detected_lang = getattr(resp, "language", language)
+        duration = float(getattr(resp, "duration", 0.0) or 0.0)
         raw_segments = getattr(resp, "segments", None) or []
         segments_list = []
         for seg in raw_segments:
@@ -148,7 +173,7 @@ class CloudOpenAIEngine:
         return TranscriptionResult(
             text=text.strip(),
             language=detected_lang,
-            duration=float(len(audio)) / 16000.0,
+            duration=duration,
             segments=segments_list,
         )
 

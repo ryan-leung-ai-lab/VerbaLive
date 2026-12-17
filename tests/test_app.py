@@ -173,3 +173,38 @@ def test_streaming_session_partial_and_final_with_translation():
         m["type"] == "final" and m["text"] == "hello world" and m["translated_text"] == "こんにちは世界"
         for m in sent
     )
+
+
+def test_transcribe_uploaded_file_endpoint(monkeypatch):
+    from app import main as app_main
+    from app.engines import TranscriptionResult
+
+    monkeypatch.setattr(
+        app_main.cloud_engine,
+        "transcribe_file",
+        AsyncMock(
+            return_value=TranscriptionResult(
+                text="Testing file upload.",
+                language="en",
+                duration=2.5,
+                segments=[{"start": 0.0, "end": 2.5, "text": "Testing file upload."}],
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        app_main.llm_translator,
+        "translate",
+        AsyncMock(return_value="測試檔案上傳。"),
+    )
+
+    with TestClient(app) as client:
+        res = client.post(
+            "/api/transcribe/file",
+            files={"file": ("sample.wav", b"RIFFfakewavbytes", "audio/wav")},
+            data={"language": "en", "target_language": "zh"},
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["text"] == "Testing file upload."
+        assert body["language"] == "en"
+        assert body["segments"][0]["translated_text"] == "測試檔案上傳。"

@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from faster_whisper.vad import get_vad_model
@@ -116,6 +116,73 @@ async def list_cloud_models(payload: CloudModelsRequest) -> dict[str, Any]:
     except Exception as exc:
         logger.warning("Failed to list cloud models: %s", exc)
         return {"models": [], "error": str(exc)}
+
+
+@app.post("/api/transcribe/file")
+async def transcribe_uploaded_file(
+    file: UploadFile = File(...),
+    language: Optional[str] = Form(None),
+    target_language: Optional[str] = Form(None),
+    cloud_model: Optional[str] = Form(None),
+    base_url: Optional[str] = Form(None),
+    api_key: Optional[str] = Form(None),
+    translation_model: Optional[str] = Form(None),
+    translation_base_url: Optional[str] = Form(None),
+    translation_api_key: Optional[str] = Form(None),
+) -> dict[str, Any]:
+    file_bytes = await file.read()
+    if not file_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded audio file is empty.")
+
+    src_lang = language if language and language != "auto" else None
+    tgt_lang = target_language if target_language and target_language != "none" else None
+
+    try:
+        result = await cloud_engine.transcribe_file(
+            file_bytes=file_bytes,
+            filename=file.filename or "audio.wav",
+            content_type=file.content_type,
+            language=src_lang,
+            task="transcribe",
+            model_name=cloud_model or settings.openai_model,
+            base_url=base_url or settings.openai_base_url,
+            api_key=api_key or settings.openai_api_key,
+        )
+    except Exception as exc:
+        logger.exception("File transcription error")
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    segments = list(result.segments)
+    if not segments and result.text:
+        segments = [{"start": 0.0, "end": round(result.duration, 2), "text": result.text}]
+
+    translation_error: Optional[str] = None
+    if tgt_lang and segments:
+        async def _translate_seg(seg: dict[str, Any]) -> None:
+            seg["translated_text"] = await llm_translator.translate(
+                text=seg["text"],
+                target_language=tgt_lang,
+                source_language=result.language or src_lang,
+                model_name=translation_model or settings.translation_model,
+                base_url=translation_base_url or settings.translation_base_url,
+                api_key=translation_api_key or settings.translation_api_key,
+            )
+            seg["target_language"] = tgt_lang
+
+        try:
+            await asyncio.gather(*(_translate_seg(seg) for seg in segments))
+        except Exception as exc:
+            logger.warning("File translation error: %s", exc)
+            translation_error = str(exc)
+
+    return {
+        "text": result.text,
+        "language": result.language,
+        "duration": round(result.duration, 2),
+        "segments": segments,
+        "target_language": tgt_lang,
+        "translation_error": translation_error,
+    }
 
 
 @app.websocket("/ws/transcribe")

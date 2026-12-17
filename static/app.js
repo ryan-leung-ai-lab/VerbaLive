@@ -2,6 +2,8 @@
   const toggleBtn = document.getElementById("toggleBtn");
   const toggleBtnText = document.getElementById("toggleBtnText");
   const toggleBtnIcon = document.getElementById("toggleBtnIcon");
+  const uploadBtn = document.getElementById("uploadBtn");
+  const audioFileInput = document.getElementById("audioFileInput");
   const recordDot = document.getElementById("recordDot");
   const micSelect = document.getElementById("micSelect");
   const langSelect = document.getElementById("langSelect");
@@ -554,10 +556,88 @@
     vadLabel.textContent = "Idle";
   }
 
+  async function handleAudioFileUpload(file) {
+    if (!file) return;
+    uploadBtn.disabled = true;
+    const prevBtnText = uploadBtn.textContent;
+    uploadBtn.textContent = "Transcribing...";
+    vadLabel.textContent = "Transcribing file...";
+
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("language", langSelect.value);
+      formData.append("target_language", translateSelect.value);
+      formData.append("cloud_model", getSelectedCloudModel());
+      formData.append("base_url", baseUrlInput.value.trim());
+      if (apiKeyInput.value.trim()) {
+        formData.append("api_key", apiKeyInput.value.trim());
+      }
+      formData.append("translation_model", getSelectedTranslationModel());
+      formData.append("translation_base_url", translationBaseUrlInput.value.trim());
+      if (translationApiKeyInput.value.trim()) {
+        formData.append("translation_api_key", translationApiKeyInput.value.trim());
+      }
+
+      const res = await fetch("/api/transcribe/file", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.detail || `HTTP ${res.status}`);
+      }
+
+      if (Array.isArray(data.segments) && data.segments.length > 0) {
+        data.segments.forEach((seg) => {
+          appendFinalSegment({
+            start: Number(seg.start || 0),
+            end: Number(seg.end || 0),
+            text: seg.text,
+            language: data.language,
+            translated_text: seg.translated_text,
+            target_language: seg.target_language || data.target_language,
+          });
+        });
+        showToast(`Transcribed ${file.name}`);
+      } else if (data.text) {
+        appendFinalSegment({
+          start: 0,
+          end: Number(data.duration || 0),
+          text: data.text,
+          language: data.language,
+        });
+        showToast(`Transcribed ${file.name}`);
+      } else {
+        showToast("No speech detected in uploaded audio.");
+      }
+
+      if (data.translation_error) {
+        showToast(`Translation warning: ${data.translation_error}`);
+      }
+    } catch (err) {
+      showToast(`Upload transcription error: ${err.message}`);
+    } finally {
+      uploadBtn.disabled = false;
+      uploadBtn.textContent = prevBtnText;
+      vadLabel.textContent = isStreaming ? "Listening..." : "Idle";
+      audioFileInput.value = "";
+    }
+  }
+
   // Event listeners
   toggleBtn.addEventListener("click", () => {
     if (isStreaming) stopStreaming();
     else startStreaming();
+  });
+
+  uploadBtn.addEventListener("click", () => {
+    audioFileInput.click();
+  });
+
+  audioFileInput.addEventListener("change", (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (file) handleAudioFileUpload(file);
   });
 
   settingsToggleBtn.addEventListener("click", () => {
