@@ -101,3 +101,20 @@ def test_cloud_engine_mock():
     assert result.text == "Hello streaming world"
     assert result.language == "en"
     assert len(result.segments) == 1
+
+
+def test_supported_languages_complete():
+    from faster_whisper.tokenizer import _LANGUAGE_CODES
+    from app.languages import WHISPER_LANGUAGES
+
+    assert set(WHISPER_LANGUAGES.keys()) == set(_LANGUAGE_CODES)
+    assert WHISPER_LANGUAGES["ne"] == "Nepali"
+    assert WHISPER_LANGUAGES["th"] == "Thai"
+
+    with TestClient(app) as client:
+        cfg = client.get("/api/config").json()
+        codes = {item["code"] for item in cfg["languages"]}
+        assert "auto" in codes
+        assert "ne" in codes
+        assert "th" in codes
+        assert len(codes) == len(_LANGUAGE_CODES) + 1

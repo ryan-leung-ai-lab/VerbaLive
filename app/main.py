@@ -14,6 +14,7 @@ from faster_whisper.vad import get_vad_model
 
 from app.config import settings
 from app.engines import CloudOpenAIEngine, LocalWhisperEngine
+from app.languages import get_language_options
 from app.streaming import StreamingSession
 
 logging.basicConfig(
@@ -108,6 +109,7 @@ async def get_config() -> dict[str, Any]:
         "min_silence_ms": settings.min_silence_ms,
         "partial_interval_ms": settings.partial_interval_ms,
         "max_segment_sec": settings.max_segment_sec,
+        "languages": get_language_options(),
     }
 
 

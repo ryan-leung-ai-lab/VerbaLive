@@ -112,6 +112,18 @@
       vadRange.value = cfg.vad_threshold || 0.5;
       vadVal.textContent = Number(vadRange.value).toFixed(2);
 
+      if (Array.isArray(cfg.languages) && cfg.languages.length > 0) {
+        const prevLang = langSelect.value || "auto";
+        langSelect.innerHTML = "";
+        cfg.languages.forEach((lang) => {
+          const opt = document.createElement("option");
+          opt.value = lang.code;
+          opt.textContent = lang.name;
+          langSelect.appendChild(opt);
+        });
+        langSelect.value = prevLang;
+      }
+
       localDeviceHint.textContent = `Device: ${health.local.device} (${health.local.compute_type})`;
 
       if (health.local.loaded) {
