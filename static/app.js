@@ -9,12 +9,6 @@
   const settingsToggleBtn = document.getElementById("settingsToggleBtn");
   const settingsPanel = document.getElementById("settingsPanel");
 
-  const backendRadios = document.querySelectorAll('input[name="backend"]');
-  const localSettings = document.getElementById("localSettings");
-  const cloudSettings = document.getElementById("cloudSettings");
-  const localModelSelect = document.getElementById("localModelSelect");
-  const localModelCustomInput = document.getElementById("localModelCustomInput");
-  const localDeviceHint = document.getElementById("localDeviceHint");
   const baseUrlInput = document.getElementById("baseUrlInput");
   const apiKeyInput = document.getElementById("apiKeyInput");
   const cloudModelSelect = document.getElementById("cloudModelSelect");
@@ -55,29 +49,6 @@
   let analyserNode = null;
   let animFrameId = null;
   let segments = [];
-  let serverLocalLoaded = false;
-  let serverLocalLoadedModel = "";
-  let serverLocalDevice = "auto";
-
-  function getSelectedLocalModel() {
-    if (localModelSelect.value === "__custom__") {
-      return localModelCustomInput.value.trim() || "large-v3";
-    }
-    return localModelSelect.value || "large-v3";
-  }
-
-  function setLocalModelValue(model) {
-    const target = (model || "large-v3").trim();
-    const hasOption = Array.from(localModelSelect.options).some((o) => o.value === target);
-    if (hasOption) {
-      localModelSelect.value = target;
-      localModelCustomInput.classList.add("hidden");
-    } else {
-      localModelSelect.value = "__custom__";
-      localModelCustomInput.value = target;
-      localModelCustomInput.classList.remove("hidden");
-    }
-  }
 
   function getSelectedCloudModel() {
     if (cloudModelSelect.value === "__custom__") {
@@ -116,21 +87,9 @@
   }
 
   function updateEngineBadge() {
-    const backend = getSelectedBackend();
-    if (backend === "cloud") {
-      const model = getSelectedCloudModel() || "whisper-large-v3";
-      engineBadge.textContent = `Cloud: ${model}`;
-      engineBadge.className = "badge ok";
-    } else {
-      const model = getSelectedLocalModel();
-      if (serverLocalLoaded && serverLocalLoadedModel === model) {
-        engineBadge.textContent = `Local: ${model} (${serverLocalDevice})`;
-        engineBadge.className = "badge ok";
-      } else {
-        engineBadge.textContent = `Local: ${model} (On-demand)`;
-        engineBadge.className = "badge warn";
-      }
-    }
+    const model = getSelectedCloudModel() || "whisper-large-v3-asr-fp16";
+    engineBadge.textContent = `API: ${model}`;
+    engineBadge.className = "badge ok";
   }
 
   function showToast(msg) {
@@ -139,26 +98,11 @@
     setTimeout(() => toastEl.classList.add("hidden"), 2800);
   }
 
-  function getSelectedBackend() {
-    const checked = document.querySelector('input[name="backend"]:checked');
-    return checked ? checked.value : "local";
-  }
-
-  function setSelectedBackend(backend) {
-    backendRadios.forEach((r) => {
-      r.checked = r.value === backend;
-    });
-    localSettings.classList.toggle("hidden", backend !== "local");
-    cloudSettings.classList.toggle("hidden", backend !== "cloud");
-  }
-
   function buildConfigPayload() {
     return {
       type: "config",
-      backend: getSelectedBackend(),
       language: langSelect.value,
       task: taskSelect.value,
-      local_model: getSelectedLocalModel(),
       cloud_model: getSelectedCloudModel(),
       base_url: baseUrlInput.value.trim(),
       api_key: apiKeyInput.value.trim(),
@@ -208,15 +152,11 @@
 
   async function loadServerConfig() {
     try {
-      const res = await fetch("/api/health");
-      const health = await res.json();
       const cfgRes = await fetch("/api/config");
       const cfg = await cfgRes.json();
 
-      setSelectedBackend(cfg.backend || "local");
-      setLocalModelValue(cfg.local_model || "large-v3");
-      baseUrlInput.value = cfg.openai_base_url || "https://api.openai.com/v1";
-      populateCloudModelSelect([], cfg.cloud_model || "whisper-large-v3");
+      baseUrlInput.value = cfg.openai_base_url || "http://localhost:28894/v1";
+      populateCloudModelSelect([], cfg.cloud_model || "whisper-large-v3-asr-fp16");
       partialRange.value = cfg.partial_interval_ms || 900;
       partialVal.textContent = `${partialRange.value} ms`;
       silenceRange.value = cfg.min_silence_ms || 600;
@@ -236,13 +176,9 @@
         langSelect.value = prevLang;
       }
 
-      serverLocalLoaded = Boolean(health.local.loaded);
-      serverLocalLoadedModel = health.local.model || "";
-      serverLocalDevice = health.local.device || "auto";
-      localDeviceHint.textContent = `Device: ${health.local.device} (${health.local.compute_type})`;
       updateEngineBadge();
 
-      if (cfg.backend === "cloud" && baseUrlInput.value.trim()) {
+      if (baseUrlInput.value.trim()) {
         fetchCloudModels(true);
       }
     } catch (err) {
@@ -497,17 +433,6 @@
     settingsPanel.classList.toggle("hidden");
   });
 
-  backendRadios.forEach((r) => {
-    r.addEventListener("change", () => {
-      setSelectedBackend(r.value);
-      updateEngineBadge();
-      sendConfigIfConnected();
-      if (r.value === "cloud") {
-        fetchCloudModels(true);
-      }
-    });
-  });
-
   document.querySelectorAll(".preset-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       baseUrlInput.value = btn.dataset.url;
@@ -526,21 +451,8 @@
   [baseUrlInput, apiKeyInput].forEach((el) => {
     el.addEventListener("change", () => {
       sendConfigIfConnected();
-      if (getSelectedBackend() === "cloud") {
-        fetchCloudModels(true);
-      }
+      fetchCloudModels(true);
     });
-  });
-
-  localModelSelect.addEventListener("change", () => {
-    localModelCustomInput.classList.toggle("hidden", localModelSelect.value !== "__custom__");
-    updateEngineBadge();
-    sendConfigIfConnected();
-  });
-
-  localModelCustomInput.addEventListener("input", () => {
-    updateEngineBadge();
-    sendConfigIfConnected();
   });
 
   cloudModelSelect.addEventListener("change", () => {

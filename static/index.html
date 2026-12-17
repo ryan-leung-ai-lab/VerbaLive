@@ -63,36 +63,8 @@
     <section id="settingsPanel" class="settings-panel hidden">
       <div class="settings-grid">
         <div class="setting-card">
-          <h3>Inference Backend</h3>
-          <div class="radio-group">
-            <label class="radio-pill">
-              <input type="radio" name="backend" value="local" checked />
-              <span>Local (faster-whisper)</span>
-            </label>
-            <label class="radio-pill">
-              <input type="radio" name="backend" value="cloud" />
-              <span>Cloud (OpenAI-compatible)</span>
-            </label>
-          </div>
-
-          <div id="localSettings" class="sub-settings">
-            <label>
-              Local Model
-              <select id="localModelSelect">
-                <option value="large-v3">large-v3 (Best accuracy)</option>
-                <option value="large-v3-turbo">large-v3-turbo (Fast)</option>
-                <option value="distil-large-v3">distil-large-v3 (Distilled EN)</option>
-                <option value="medium">medium</option>
-                <option value="small">small</option>
-                <option value="base">base</option>
-                <option value="__custom__">Custom model...</option>
-              </select>
-            </label>
-            <input type="text" id="localModelCustomInput" class="hidden" placeholder="Enter Hugging Face or local model ID" />
-            <p class="hint" id="localDeviceHint">Device: auto</p>
-          </div>
-
-          <div id="cloudSettings" class="sub-settings hidden">
+          <h3>API Configuration</h3>
+          <div id="cloudSettings" class="sub-settings">
             <div class="preset-row">
               <span>Presets:</span>
               <button type="button" class="preset-btn" data-url="https://api.openai.com/v1" data-model="whisper-1">OpenAI</button>
@@ -112,7 +84,7 @@
               Model Name
               <div class="input-row">
                 <select id="cloudModelSelect">
-                  <option value="whisper-large-v3">whisper-large-v3</option>
+                  <option value="whisper-large-v3-asr-fp16">whisper-large-v3-asr-fp16</option>
                   <option value="__custom__">Custom model...</option>
                 </select>
                 <button type="button" id="refreshModelsBtn" class="btn btn-ghost" title="Fetch models from /v1/models">Refresh</button>

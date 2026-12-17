@@ -1,17 +1,13 @@
 from __future__ import annotations
 
-import asyncio
 import io
 import logging
-import threading
 import wave
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
-import ctranslate2
 import httpx
 import numpy as np
-from faster_whisper import WhisperModel
 from openai import AsyncOpenAI
 
 logger = logging.getLogger(__name__)
@@ -38,132 +34,6 @@ def pcm_float32_to_wav_bytes(audio: np.ndarray, sample_rate: int = 16000) -> byt
     return buf.getvalue()
 
 
-def resolve_device_and_compute(device: str, compute_type: str) -> tuple[str, str]:
-    """Resolve 'auto' device and compute_type for CTranslate2."""
-    resolved_device = device
-    if resolved_device == "auto":
-        try:
-            cuda_count = ctranslate2.get_cuda_device_count()
-        except Exception:
-            cuda_count = 0
-        resolved_device = "cuda" if cuda_count > 0 else "cpu"
-
-    resolved_compute = compute_type
-    if resolved_compute == "auto":
-        resolved_compute = "float16" if resolved_device == "cuda" else "int8"
-
-    return resolved_device, resolved_compute
-
-
-class LocalWhisperEngine:
-    """Local faster-whisper inference engine with thread-safe model management."""
-
-    def __init__(
-        self,
-        model_name: str = "large-v3",
-        device: str = "auto",
-        compute_type: str = "auto",
-    ) -> None:
-        self.model_name = model_name
-        self.device, self.compute_type = resolve_device_and_compute(device, compute_type)
-        self._model: Optional[WhisperModel] = None
-        self._lock = threading.Lock()
-        self.is_loading = False
-        self.load_error: Optional[str] = None
-
-    @property
-    def is_loaded(self) -> bool:
-        return self._model is not None
-
-    def load(self, model_name: Optional[str] = None) -> WhisperModel:
-        target_model = model_name or self.model_name
-        with self._lock:
-            if self._model is not None and target_model == self.model_name:
-                return self._model
-
-            self.is_loading = True
-            self.load_error = None
-            try:
-                logger.info(
-                    "Loading local faster-whisper model '%s' on device='%s' (compute_type='%s')...",
-                    target_model,
-                    self.device,
-                    self.compute_type,
-                )
-                model = WhisperModel(
-                    target_model,
-                    device=self.device,
-                    compute_type=self.compute_type,
-                )
-                self._model = model
-                self.model_name = target_model
-                logger.info("Local Whisper model '%s' loaded successfully.", target_model)
-                return model
-            except Exception as exc:
-                self.load_error = str(exc)
-                logger.exception("Failed to load local Whisper model '%s'", target_model)
-                raise
-            finally:
-                self.is_loading = False
-
-    def _transcribe_sync(
-        self,
-        audio: np.ndarray,
-        language: Optional[str] = None,
-        task: str = "transcribe",
-        model_name: Optional[str] = None,
-        is_partial: bool = False,
-    ) -> TranscriptionResult:
-        model = self.load(model_name)
-        beam_size = 1 if is_partial else 5
-        segments_iter, info = model.transcribe(
-            audio,
-            language=language or None,
-            task=task,
-            beam_size=beam_size,
-            best_of=1 if is_partial else 5,
-            vad_filter=False,
-            condition_on_previous_text=not is_partial,
-            without_timestamps=is_partial,
-        )
-        segments_list = []
-        texts = []
-        for seg in segments_iter:
-            text = seg.text.strip()
-            if text:
-                texts.append(text)
-                segments_list.append(
-                    {
-                        "start": round(float(seg.start), 3),
-                        "end": round(float(seg.end), 3),
-                        "text": text,
-                    }
-                )
-        return TranscriptionResult(
-            text=" ".join(texts).strip(),
-            language=getattr(info, "language", language),
-            duration=float(len(audio)) / 16000.0,
-            segments=segments_list,
-        )
-
-    async def transcribe(
-        self,
-        audio: np.ndarray,
-        language: Optional[str] = None,
-        task: str = "transcribe",
-        model_name: Optional[str] = None,
-        is_partial: bool = False,
-    ) -> TranscriptionResult:
-        return await asyncio.to_thread(
-            self._transcribe_sync,
-            audio,
-            language,
-            task,
-            model_name,
-            is_partial,
-        )
-
-
 class CloudOpenAIEngine:
     """OpenAI-compatible REST API transcription/translation engine."""
 
@@ -177,7 +47,7 @@ class CloudOpenAIEngine:
         url = (base_url or self.default_base_url).strip()
         key = (api_key or self.default_api_key).strip()
         if not key:
-            raise ValueError("OpenAI-compatible API key is required for Cloud mode.")
+            raise ValueError("OpenAI-compatible API key is required.")
         cache_key = (url, key)
         if cache_key not in self._clients:
             self._clients[cache_key] = AsyncOpenAI(

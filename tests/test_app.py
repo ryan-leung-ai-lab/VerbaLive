@@ -1,20 +1,15 @@
 from __future__ import annotations
 
-import os
-import wave
 import io
+import wave
 from unittest.mock import AsyncMock, MagicMock
 
 import numpy as np
-import pytest
 from fastapi.testclient import TestClient
 
-# Disable eager model download/load during unit tests
-os.environ["WHISPER_EAGER_LOAD"] = "false"
-
-from app.engines import CloudOpenAIEngine, pcm_float32_to_wav_bytes, resolve_device_and_compute
+from app.engines import CloudOpenAIEngine, pcm_float32_to_wav_bytes
 from app.main import app
-from app.streaming import StreamingSession, StreamingVAD
+from app.streaming import StreamingVAD
 
 
 def test_pcm_float32_to_wav_bytes():
@@ -25,16 +20,6 @@ def test_pcm_float32_to_wav_bytes():
         assert wf.getsampwidth() == 2
         assert wf.getframerate() == 16000
         assert wf.getnframes() == 8000
-
-
-def test_resolve_device_and_compute():
-    dev, comp = resolve_device_and_compute("cpu", "auto")
-    assert dev == "cpu"
-    assert comp == "int8"
-
-    dev2, comp2 = resolve_device_and_compute("cuda", "auto")
-    assert dev2 == "cuda"
-    assert comp2 == "float16"
 
 
 def test_streaming_vad_frame():
@@ -51,12 +36,14 @@ def test_health_and_config_endpoints():
         assert res.status_code == 200
         data = res.json()
         assert data["status"] == "ok"
-        assert "local" in data
         assert "cloud" in data
+        assert "local" not in data
 
         cfg = client.get("/api/config")
         assert cfg.status_code == 200
-        assert cfg.json()["local_model"] == "large-v3"
+        cfg_data = cfg.json()
+        assert "cloud_model" in cfg_data
+        assert "local_model" not in cfg_data
 
         idx = client.get("/")
         assert idx.status_code == 200
@@ -68,6 +55,7 @@ def test_websocket_config_and_ping():
         with client.websocket_connect("/ws/transcribe") as ws:
             ready = ws.receive_json()
             assert ready["type"] == "ready"
+            assert "cloud_model" in ready
 
             ws.send_json({"type": "ping"})
             assert ws.receive_json()["type"] == "pong"
@@ -75,18 +63,14 @@ def test_websocket_config_and_ping():
             ws.send_json(
                 {
                     "type": "config",
-                    "backend": "cloud",
                     "language": "zh",
                     "cloud_model": "whisper-large-v3-asr-fp16",
-                    "local_model": "large-v3-turbo",
                 }
             )
             ack = ws.receive_json()
             assert ack["type"] == "config_ack"
-            assert ack["backend"] == "cloud"
             assert ack["language"] == "zh"
             assert ack["cloud_model"] == "whisper-large-v3-asr-fp16"
-            assert ack["local_model"] == "large-v3-turbo"
 
 
 def test_cloud_engine_mock():

@@ -11,7 +11,7 @@ import numpy as np
 from faster_whisper.vad import get_vad_model
 
 from app.config import settings
-from app.engines import CloudOpenAIEngine, LocalWhisperEngine, TranscriptionResult
+from app.engines import CloudOpenAIEngine, TranscriptionResult
 
 logger = logging.getLogger(__name__)
 
@@ -49,10 +49,8 @@ class StreamingVAD:
 
 @dataclass
 class StreamConfig:
-    backend: str = settings.whisper_backend
     language: Optional[str] = None
     task: str = "transcribe"  # "transcribe" or "translate"
-    local_model: str = settings.whisper_model
     cloud_model: str = settings.openai_model
     base_url: str = settings.openai_base_url
     api_key: str = settings.openai_api_key
@@ -70,12 +68,10 @@ class StreamingSession:
 
     def __init__(
         self,
-        local_engine: LocalWhisperEngine,
         cloud_engine: CloudOpenAIEngine,
         send_fn: SendFn,
         config: Optional[StreamConfig] = None,
     ) -> None:
-        self.local_engine = local_engine
         self.cloud_engine = cloud_engine
         self.send_fn = send_fn
         self.config = config or StreamConfig()
@@ -98,15 +94,11 @@ class StreamingSession:
         self._closed = False
 
     def update_config(self, data: dict[str, Any]) -> None:
-        if "backend" in data and data["backend"] in ("local", "cloud"):
-            self.config.backend = data["backend"]
         if "language" in data:
             lang = data["language"]
             self.config.language = lang if lang and lang != "auto" else None
         if "task" in data and data["task"] in ("transcribe", "translate"):
             self.config.task = data["task"]
-        if "local_model" in data and data["local_model"]:
-            self.config.local_model = str(data["local_model"]).strip()
         if "cloud_model" in data and data["cloud_model"]:
             self.config.cloud_model = str(data["cloud_model"]).strip()
         if "base_url" in data and data["base_url"]:
@@ -238,22 +230,14 @@ class StreamingSession:
         self._background_tasks.add(task)
         task.add_done_callback(self._background_tasks.discard)
 
-    async def _transcribe(self, audio: np.ndarray, is_partial: bool) -> TranscriptionResult:
-        if self.config.backend == "cloud":
-            return await self.cloud_engine.transcribe(
-                audio=audio,
-                language=self.config.language,
-                task=self.config.task,
-                model_name=self.config.cloud_model,
-                base_url=self.config.base_url,
-                api_key=self.config.api_key,
-            )
-        return await self.local_engine.transcribe(
+    async def _transcribe(self, audio: np.ndarray, _is_partial: bool) -> TranscriptionResult:
+        return await self.cloud_engine.transcribe(
             audio=audio,
             language=self.config.language,
             task=self.config.task,
-            model_name=self.config.local_model,
-            is_partial=is_partial,
+            model_name=self.config.cloud_model,
+            base_url=self.config.base_url,
+            api_key=self.config.api_key,
         )
 
     async def _run_partial(self, segment_id: int, audio: np.ndarray) -> None:

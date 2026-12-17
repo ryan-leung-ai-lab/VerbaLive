@@ -8,19 +8,10 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # Backend selection: "local" (faster-whisper) or "cloud" (OpenAI-compatible API)
-    whisper_backend: str = "local"
-
-    # Local faster-whisper settings
-    whisper_model: str = "large-v3"
-    whisper_device: str = "auto"  # auto, cuda, cpu
-    whisper_compute_type: str = "auto"  # auto, float16, int8, int8_float16
-    whisper_eager_load: bool = True
-
-    # OpenAI-compatible Cloud API settings
-    openai_base_url: str = "https://api.openai.com/v1"
-    openai_api_key: str = ""
-    openai_model: str = "whisper-large-v3"
+    # OpenAI-compatible API settings
+    openai_base_url: str = "http://localhost:28894/v1"
+    openai_api_key: str = "not-needed"
+    openai_model: str = "whisper-large-v3-asr-fp16"
 
     # Streaming & VAD defaults
     vad_threshold: float = 0.5

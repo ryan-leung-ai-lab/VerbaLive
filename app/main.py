@@ -14,7 +14,7 @@ from faster_whisper.vad import get_vad_model
 from pydantic import BaseModel
 
 from app.config import settings
-from app.engines import CloudOpenAIEngine, LocalWhisperEngine
+from app.engines import CloudOpenAIEngine
 from app.languages import get_language_options
 from app.streaming import StreamingSession
 
@@ -27,12 +27,6 @@ logger = logging.getLogger(__name__)
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
 
-local_engine = LocalWhisperEngine(
-    model_name=settings.whisper_model,
-    device=settings.whisper_device,
-    compute_type=settings.whisper_compute_type,
-)
-
 cloud_engine = CloudOpenAIEngine(
     default_base_url=settings.openai_base_url,
     default_api_key=settings.openai_api_key,
@@ -42,26 +36,16 @@ cloud_engine = CloudOpenAIEngine(
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    # Preload Silero VAD ONNX model
     try:
         await asyncio.to_thread(get_vad_model)
         logger.info("Silero VAD ONNX model ready.")
     except Exception:
         logger.exception("Failed to preload Silero VAD model.")
-
-    # Eagerly load local faster-whisper model if configured
-    if settings.whisper_eager_load and settings.whisper_backend == "local":
-        try:
-            await asyncio.to_thread(local_engine.load)
-        except Exception:
-            logger.error(
-                "Eager model load failed; server will still start and report status via /api/health."
-            )
     yield
 
 
 app = FastAPI(
-    title="VerbaLive — Whisper Large v3 Real-Time Streaming",
+    title="VerbaLive — Whisper Real-Time Streaming",
     version="0.1.0",
     lifespan=lifespan,
 )
@@ -79,15 +63,6 @@ async def index() -> FileResponse:
 async def health() -> dict[str, Any]:
     return {
         "status": "ok",
-        "backend": settings.whisper_backend,
-        "local": {
-            "model": local_engine.model_name,
-            "device": local_engine.device,
-            "compute_type": local_engine.compute_type,
-            "loaded": local_engine.is_loaded,
-            "loading": local_engine.is_loading,
-            "error": local_engine.load_error,
-        },
         "cloud": {
             "base_url": settings.openai_base_url,
             "model": settings.openai_model,
@@ -99,10 +74,6 @@ async def health() -> dict[str, Any]:
 @app.get("/api/config")
 async def get_config() -> dict[str, Any]:
     return {
-        "backend": settings.whisper_backend,
-        "local_model": settings.whisper_model,
-        "local_device": local_engine.device,
-        "local_compute_type": local_engine.compute_type,
         "cloud_model": settings.openai_model,
         "openai_base_url": settings.openai_base_url,
         "has_api_key": bool(settings.openai_api_key),
@@ -140,7 +111,6 @@ async def ws_transcribe(websocket: WebSocket) -> None:
         await websocket.send_json(payload)
 
     session = StreamingSession(
-        local_engine=local_engine,
         cloud_engine=cloud_engine,
         send_fn=send_json,
     )
@@ -148,9 +118,7 @@ async def ws_transcribe(websocket: WebSocket) -> None:
     await send_json(
         {
             "type": "ready",
-            "backend": session.config.backend,
-            "local_loaded": local_engine.is_loaded,
-            "device": local_engine.device,
+            "cloud_model": session.config.cloud_model,
         }
     )
 
@@ -174,8 +142,6 @@ async def ws_transcribe(websocket: WebSocket) -> None:
                     await send_json(
                         {
                             "type": "config_ack",
-                            "backend": session.config.backend,
-                            "local_model": session.config.local_model,
                             "cloud_model": session.config.cloud_model,
                             "language": session.config.language or "auto",
                             "task": session.config.task,
