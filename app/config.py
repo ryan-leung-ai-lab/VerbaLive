@@ -8,10 +8,15 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # OpenAI-compatible API settings
+    # OpenAI-compatible ASR API settings
     openai_base_url: str = "http://localhost:28894/v1"
     openai_api_key: str = "not-needed"
     openai_model: str = "whisper-large-v3-asr-fp16"
+
+    # OpenAI-compatible Translation LLM settings
+    translation_base_url: str = "http://localhost:28894/v1"
+    translation_api_key: str = "not-needed"
+    translation_model: str = ""
 
     # Streaming & VAD defaults
     vad_threshold: float = 0.5

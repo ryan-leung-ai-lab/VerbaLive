@@ -5,7 +5,7 @@
   const recordDot = document.getElementById("recordDot");
   const micSelect = document.getElementById("micSelect");
   const langSelect = document.getElementById("langSelect");
-  const taskSelect = document.getElementById("taskSelect");
+  const translateSelect = document.getElementById("translateSelect");
   const settingsToggleBtn = document.getElementById("settingsToggleBtn");
   const settingsPanel = document.getElementById("settingsPanel");
 
@@ -14,6 +14,12 @@
   const cloudModelSelect = document.getElementById("cloudModelSelect");
   const cloudModelCustomInput = document.getElementById("cloudModelCustomInput");
   const refreshModelsBtn = document.getElementById("refreshModelsBtn");
+
+  const translationBaseUrlInput = document.getElementById("translationBaseUrlInput");
+  const translationApiKeyInput = document.getElementById("translationApiKeyInput");
+  const translationModelSelect = document.getElementById("translationModelSelect");
+  const translationModelCustomInput = document.getElementById("translationModelCustomInput");
+  const refreshTranslationModelsBtn = document.getElementById("refreshTranslationModelsBtn");
 
   const partialRange = document.getElementById("partialRange");
   const partialVal = document.getElementById("partialVal");
@@ -33,6 +39,7 @@
   const emptyState = document.getElementById("emptyState");
   const partialRow = document.getElementById("partialRow");
   const partialText = document.getElementById("partialText");
+  const partialTranslation = document.getElementById("partialTranslation");
   const statsLabel = document.getElementById("statsLabel");
 
   const copyBtn = document.getElementById("copyBtn");
@@ -113,14 +120,57 @@
     setTimeout(() => toastEl.classList.add("hidden"), 2800);
   }
 
+  function getSelectedTranslationModel() {
+    if (translationModelSelect.value === "__custom__") {
+      return translationModelCustomInput.value.trim();
+    }
+    return translationModelSelect.value.trim();
+  }
+
+  function populateTranslationModelSelect(models, preferredModel = "") {
+    const current = (preferredModel || getSelectedTranslationModel() || "").trim();
+    const unique = Array.from(new Set(models.filter(Boolean)));
+    if (current && !unique.includes(current)) {
+      unique.unshift(current);
+    }
+
+    translationModelSelect.innerHTML = "";
+    unique.forEach((modelId) => {
+      const opt = document.createElement("option");
+      opt.value = modelId;
+      opt.textContent = modelId;
+      translationModelSelect.appendChild(opt);
+    });
+
+    const customOpt = document.createElement("option");
+    customOpt.value = "__custom__";
+    customOpt.textContent = "Custom model...";
+    translationModelSelect.appendChild(customOpt);
+
+    if (current) {
+      translationModelSelect.value = current;
+      translationModelCustomInput.classList.add("hidden");
+    } else if (unique.length > 0) {
+      const nonAsr = unique.find((m) => !/whisper|asr/i.test(m));
+      translationModelSelect.value = nonAsr || unique[0];
+      translationModelCustomInput.classList.add("hidden");
+    } else {
+      translationModelSelect.value = "__custom__";
+      translationModelCustomInput.classList.remove("hidden");
+    }
+  }
+
   function buildConfigPayload() {
     return {
       type: "config",
       language: langSelect.value,
-      task: taskSelect.value,
+      target_language: translateSelect.value,
       cloud_model: getSelectedCloudModel(),
       base_url: baseUrlInput.value.trim(),
       api_key: apiKeyInput.value.trim(),
+      translation_model: getSelectedTranslationModel(),
+      translation_base_url: translationBaseUrlInput.value.trim(),
+      translation_api_key: translationApiKeyInput.value.trim(),
       partial_interval_ms: Number(partialRange.value),
       min_silence_ms: Number(silenceRange.value),
       vad_threshold: Number(vadRange.value),
@@ -153,7 +203,7 @@
         sendConfigIfConnected();
         if (!silent) showToast(`Loaded ${data.models.length} model(s) from /v1/models`);
       } else {
-        populateCloudModelSelect([], getSelectedCloudModel() || "whisper-large-v3");
+        populateCloudModelSelect([], getSelectedCloudModel() || "whisper-large-v3-asr-fp16");
         if (!silent) {
           showToast(data.error ? `Model list error: ${data.error}` : "No models returned from /v1/models");
         }
@@ -165,6 +215,37 @@
     }
   }
 
+  async function fetchTranslationModels(silent = false) {
+    const baseUrl = translationBaseUrlInput.value.trim() || baseUrlInput.value.trim();
+    if (!baseUrl) return;
+    if (refreshTranslationModelsBtn) refreshTranslationModelsBtn.disabled = true;
+    try {
+      const res = await fetch("/api/cloud/models", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          base_url: baseUrl,
+          api_key: translationApiKeyInput.value.trim() || null,
+        }),
+      });
+      const data = await res.json();
+      if (Array.isArray(data.models) && data.models.length > 0) {
+        populateTranslationModelSelect(data.models, getSelectedTranslationModel());
+        sendConfigIfConnected();
+        if (!silent) showToast(`Loaded ${data.models.length} LLM model(s) from /v1/models`);
+      } else {
+        populateTranslationModelSelect([], getSelectedTranslationModel());
+        if (!silent) {
+          showToast(data.error ? `LLM list error: ${data.error}` : "No models returned from /v1/models");
+        }
+      }
+    } catch (err) {
+      if (!silent) showToast(`Failed to fetch LLM models: ${err.message}`);
+    } finally {
+      if (refreshTranslationModelsBtn) refreshTranslationModelsBtn.disabled = false;
+    }
+  }
+
   async function loadServerConfig() {
     try {
       const cfgRes = await fetch("/api/config");
@@ -172,6 +253,10 @@
 
       baseUrlInput.value = cfg.openai_base_url || "http://localhost:28894/v1";
       populateCloudModelSelect([], cfg.cloud_model || "whisper-large-v3-asr-fp16");
+
+      translationBaseUrlInput.value = cfg.translation_base_url || baseUrlInput.value;
+      populateTranslationModelSelect([], cfg.translation_model || "");
+
       partialRange.value = cfg.partial_interval_ms || 900;
       partialVal.textContent = `${partialRange.value} ms`;
       silenceRange.value = cfg.min_silence_ms || 600;
@@ -191,10 +276,25 @@
         langSelect.value = prevLang;
       }
 
+      if (Array.isArray(cfg.target_languages) && cfg.target_languages.length > 0) {
+        const prevTarget = translateSelect.value || "none";
+        translateSelect.innerHTML = "";
+        cfg.target_languages.forEach((lang) => {
+          const opt = document.createElement("option");
+          opt.value = lang.code;
+          opt.textContent = lang.name;
+          translateSelect.appendChild(opt);
+        });
+        translateSelect.value = prevTarget;
+      }
+
       updateEngineBadge();
 
       if (baseUrlInput.value.trim()) {
         fetchCloudModels(true);
+      }
+      if (translationBaseUrlInput.value.trim()) {
+        fetchTranslationModels(true);
       }
     } catch (err) {
       headerModelSelect.classList.add("warn");
@@ -269,6 +369,15 @@
 
     el.appendChild(meta);
     el.appendChild(textEl);
+
+    if (seg.translated_text) {
+      const transEl = document.createElement("div");
+      transEl.className = "segment-translation";
+      const tag = seg.target_language ? `[${seg.target_language.toUpperCase()}] ` : "";
+      transEl.textContent = `→ ${tag}${seg.translated_text}`;
+      el.appendChild(transEl);
+    }
+
     transcriptList.appendChild(el);
     transcriptList.scrollTop = transcriptList.scrollHeight;
   }
@@ -375,6 +484,14 @@
         } else if (msg.type === "partial") {
           emptyState.classList.add("hidden");
           partialText.textContent = msg.text;
+          if (msg.translated_text) {
+            const tag = msg.target_language ? `[${msg.target_language.toUpperCase()}] ` : "";
+            partialTranslation.textContent = `→ ${tag}${msg.translated_text}`;
+            partialTranslation.classList.remove("hidden");
+          } else {
+            partialTranslation.textContent = "";
+            partialTranslation.classList.add("hidden");
+          }
           partialRow.classList.remove("hidden");
           transcriptList.scrollTop = transcriptList.scrollHeight;
         } else if (msg.type === "final") {
@@ -495,7 +612,27 @@
     sendConfigIfConnected();
   });
 
-  [langSelect, taskSelect].forEach(
+  if (refreshTranslationModelsBtn) {
+    refreshTranslationModelsBtn.addEventListener("click", () => fetchTranslationModels(false));
+  }
+
+  [translationBaseUrlInput, translationApiKeyInput].forEach((el) => {
+    el.addEventListener("change", () => {
+      sendConfigIfConnected();
+      fetchTranslationModels(true);
+    });
+  });
+
+  translationModelSelect.addEventListener("change", () => {
+    translationModelCustomInput.classList.toggle("hidden", translationModelSelect.value !== "__custom__");
+    sendConfigIfConnected();
+  });
+
+  translationModelCustomInput.addEventListener("input", () => {
+    sendConfigIfConnected();
+  });
+
+  [langSelect, translateSelect].forEach(
     (el) => el.addEventListener("change", sendConfigIfConnected)
   );
 

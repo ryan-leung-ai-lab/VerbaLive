@@ -11,7 +11,7 @@ import numpy as np
 from faster_whisper.vad import get_vad_model
 
 from app.config import settings
-from app.engines import CloudOpenAIEngine, TranscriptionResult
+from app.engines import CloudOpenAIEngine, LLMTranslator, TranscriptionResult
 
 logger = logging.getLogger(__name__)
 
@@ -50,10 +50,13 @@ class StreamingVAD:
 @dataclass
 class StreamConfig:
     language: Optional[str] = None
-    task: str = "transcribe"  # "transcribe" or "translate"
+    target_language: Optional[str] = None
     cloud_model: str = settings.openai_model
     base_url: str = settings.openai_base_url
     api_key: str = settings.openai_api_key
+    translation_model: str = settings.translation_model
+    translation_base_url: str = settings.translation_base_url
+    translation_api_key: str = settings.translation_api_key
     vad_threshold: float = settings.vad_threshold
     min_silence_ms: int = settings.min_silence_ms
     partial_interval_ms: int = settings.partial_interval_ms
@@ -71,8 +74,14 @@ class StreamingSession:
         cloud_engine: CloudOpenAIEngine,
         send_fn: SendFn,
         config: Optional[StreamConfig] = None,
+        translator: Optional[LLMTranslator] = None,
     ) -> None:
         self.cloud_engine = cloud_engine
+        self.translator = translator or LLMTranslator(
+            default_base_url=settings.translation_base_url,
+            default_api_key=settings.translation_api_key,
+            default_model=settings.translation_model,
+        )
         self.send_fn = send_fn
         self.config = config or StreamConfig()
         self.vad = StreamingVAD()
@@ -97,8 +106,9 @@ class StreamingSession:
         if "language" in data:
             lang = data["language"]
             self.config.language = lang if lang and lang != "auto" else None
-        if "task" in data and data["task"] in ("transcribe", "translate"):
-            self.config.task = data["task"]
+        if "target_language" in data:
+            target = data["target_language"]
+            self.config.target_language = target if target and target != "none" else None
         if "cloud_model" in data and data["cloud_model"]:
             self.config.cloud_model = str(data["cloud_model"]).strip()
         if "base_url" in data and data["base_url"]:
@@ -107,6 +117,14 @@ class StreamingSession:
             key = str(data["api_key"]).strip()
             if key:
                 self.config.api_key = key
+        if "translation_model" in data and data["translation_model"] is not None:
+            self.config.translation_model = str(data["translation_model"]).strip()
+        if "translation_base_url" in data and data["translation_base_url"]:
+            self.config.translation_base_url = str(data["translation_base_url"]).strip()
+        if "translation_api_key" in data and data["translation_api_key"] is not None:
+            tkey = str(data["translation_api_key"]).strip()
+            if tkey:
+                self.config.translation_api_key = tkey
         if "vad_threshold" in data:
             self.config.vad_threshold = float(data["vad_threshold"])
         if "min_silence_ms" in data:
@@ -234,11 +252,30 @@ class StreamingSession:
         return await self.cloud_engine.transcribe(
             audio=audio,
             language=self.config.language,
-            task=self.config.task,
+            task="transcribe",
             model_name=self.config.cloud_model,
             base_url=self.config.base_url,
             api_key=self.config.api_key,
         )
+
+    async def _maybe_translate(
+        self, text: str, source_language: Optional[str]
+    ) -> tuple[Optional[str], Optional[str]]:
+        if not self.config.target_language or not text:
+            return None, None
+        try:
+            translated = await self.translator.translate(
+                text=text,
+                target_language=self.config.target_language,
+                source_language=source_language or self.config.language,
+                model_name=self.config.translation_model,
+                base_url=self.config.translation_base_url,
+                api_key=self.config.translation_api_key,
+            )
+            return translated or None, None
+        except Exception as exc:
+            logger.warning("Translation error: %s", exc)
+            return None, str(exc)
 
     async def _run_partial(self, segment_id: int, audio: np.ndarray) -> None:
         self._partial_in_flight = True
@@ -246,14 +283,21 @@ class StreamingSession:
             result = await self._transcribe(audio)
             # Only send if we're still on the same active segment
             if not self._closed and self._is_speaking and segment_id == self._segment_id and result.text:
-                await self._safe_send(
-                    {
-                        "type": "partial",
-                        "segment_id": segment_id,
-                        "text": result.text,
-                        "language": result.language,
-                    }
+                translated_text, translate_err = await self._maybe_translate(
+                    result.text, result.language
                 )
+                payload: dict[str, Any] = {
+                    "type": "partial",
+                    "segment_id": segment_id,
+                    "text": result.text,
+                    "language": result.language,
+                }
+                if translated_text:
+                    payload["translated_text"] = translated_text
+                    payload["target_language"] = self.config.target_language
+                await self._safe_send(payload)
+                if translate_err:
+                    await self._safe_send({"type": "error", "message": translate_err})
         except asyncio.CancelledError:
             pass
         except Exception as exc:
@@ -272,16 +316,23 @@ class StreamingSession:
         try:
             result = await self._transcribe(audio)
             if not self._closed and result.text:
-                await self._safe_send(
-                    {
-                        "type": "final",
-                        "segment_id": segment_id,
-                        "text": result.text,
-                        "language": result.language,
-                        "start": round(start_sec, 2),
-                        "end": round(end_sec, 2),
-                    }
+                translated_text, translate_err = await self._maybe_translate(
+                    result.text, result.language
                 )
+                payload: dict[str, Any] = {
+                    "type": "final",
+                    "segment_id": segment_id,
+                    "text": result.text,
+                    "language": result.language,
+                    "start": round(start_sec, 2),
+                    "end": round(end_sec, 2),
+                }
+                if translated_text:
+                    payload["translated_text"] = translated_text
+                    payload["target_language"] = self.config.target_language
+                await self._safe_send(payload)
+                if translate_err:
+                    await self._safe_send({"type": "error", "message": translate_err})
         except asyncio.CancelledError:
             pass
         except Exception as exc:

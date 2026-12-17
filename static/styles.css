@@ -522,6 +522,20 @@ select:focus, input:focus {
   word-break: break-word;
 }
 
+.segment-translation {
+  font-size: 0.92rem;
+  color: #93c5fd;
+  margin-top: 2px;
+  word-break: break-word;
+}
+
+.partial-content {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+}
+
 .partial-row {
   margin: 0 16px 12px;
   padding: 10px 14px;

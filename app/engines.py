@@ -151,3 +151,68 @@ class CloudOpenAIEngine:
             duration=float(len(audio)) / 16000.0,
             segments=segments_list,
         )
+
+
+class LLMTranslator:
+    """OpenAI-compatible LLM chat completion translator."""
+
+    def __init__(self, default_base_url: str, default_api_key: str, default_model: str) -> None:
+        self.default_base_url = default_base_url
+        self.default_api_key = default_api_key
+        self.default_model = default_model
+        self._clients: dict[tuple[str, str], AsyncOpenAI] = {}
+
+    def _get_client(self, base_url: Optional[str], api_key: Optional[str]) -> AsyncOpenAI:
+        url = (base_url or self.default_base_url).strip()
+        key = (api_key or self.default_api_key or "not-needed").strip()
+        cache_key = (url, key)
+        if cache_key not in self._clients:
+            self._clients[cache_key] = AsyncOpenAI(
+                api_key=key,
+                base_url=url,
+                timeout=30.0,
+            )
+        return self._clients[cache_key]
+
+    async def translate(
+        self,
+        text: str,
+        target_language: str,
+        source_language: Optional[str] = None,
+        model_name: Optional[str] = None,
+        base_url: Optional[str] = None,
+        api_key: Optional[str] = None,
+    ) -> str:
+        from app.languages import WHISPER_LANGUAGES
+
+        cleaned = text.strip()
+        if not cleaned:
+            return ""
+
+        model = (model_name or self.default_model).strip()
+        if not model:
+            raise ValueError("Translation LLM model is not configured. Please select one in Settings.")
+
+        target_name = WHISPER_LANGUAGES.get(target_language, target_language)
+        source_hint = (
+            f" from {WHISPER_LANGUAGES.get(source_language, source_language)}"
+            if source_language and source_language != "auto"
+            else ""
+        )
+        system_prompt = (
+            f"You are a professional translator. Translate the user's text{source_hint} "
+            f"into {target_name}. Output ONLY the translated text without any explanation, "
+            "notes, or surrounding quotes."
+        )
+
+        client = self._get_client(base_url, api_key)
+        resp = await client.chat.completions.create(
+            model=model,
+            temperature=0.1,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": cleaned},
+            ],
+        )
+        content = resp.choices[0].message.content if resp.choices else ""
+        return (content or "").strip()

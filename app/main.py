@@ -14,8 +14,8 @@ from faster_whisper.vad import get_vad_model
 from pydantic import BaseModel
 
 from app.config import settings
-from app.engines import CloudOpenAIEngine
-from app.languages import get_language_options
+from app.engines import CloudOpenAIEngine, LLMTranslator
+from app.languages import get_language_options, get_target_language_options
 from app.streaming import StreamingSession
 
 logging.basicConfig(
@@ -31,6 +31,12 @@ cloud_engine = CloudOpenAIEngine(
     default_base_url=settings.openai_base_url,
     default_api_key=settings.openai_api_key,
     default_model=settings.openai_model,
+)
+
+llm_translator = LLMTranslator(
+    default_base_url=settings.translation_base_url,
+    default_api_key=settings.translation_api_key,
+    default_model=settings.translation_model,
 )
 
 
@@ -68,6 +74,11 @@ async def health() -> dict[str, Any]:
             "model": settings.openai_model,
             "has_api_key": bool(settings.openai_api_key),
         },
+        "translation": {
+            "base_url": settings.translation_base_url,
+            "model": settings.translation_model,
+            "has_api_key": bool(settings.translation_api_key),
+        },
     }
 
 
@@ -77,11 +88,15 @@ async def get_config() -> dict[str, Any]:
         "cloud_model": settings.openai_model,
         "openai_base_url": settings.openai_base_url,
         "has_api_key": bool(settings.openai_api_key),
+        "translation_base_url": settings.translation_base_url,
+        "translation_model": settings.translation_model,
+        "has_translation_api_key": bool(settings.translation_api_key),
         "vad_threshold": settings.vad_threshold,
         "min_silence_ms": settings.min_silence_ms,
         "partial_interval_ms": settings.partial_interval_ms,
         "max_segment_sec": settings.max_segment_sec,
         "languages": get_language_options(),
+        "target_languages": get_target_language_options(),
     }
 
 
@@ -112,6 +127,7 @@ async def ws_transcribe(websocket: WebSocket) -> None:
 
     session = StreamingSession(
         cloud_engine=cloud_engine,
+        translator=llm_translator,
         send_fn=send_json,
     )
 
@@ -144,7 +160,8 @@ async def ws_transcribe(websocket: WebSocket) -> None:
                             "type": "config_ack",
                             "cloud_model": session.config.cloud_model,
                             "language": session.config.language or "auto",
-                            "task": session.config.task,
+                            "target_language": session.config.target_language or "none",
+                            "translation_model": session.config.translation_model,
                         }
                     )
                 elif msg_type == "flush":

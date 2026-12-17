@@ -110,3 +110,11 @@ def get_language_options() -> list[dict[str, str]]:
     return [{"code": "auto", "name": "Auto-detect"}] + [
         {"code": code, "name": f"{name} ({code})"} for code, name in sorted_langs
     ]
+
+
+def get_target_language_options() -> list[dict[str, str]]:
+    """Return sorted target language options for translation with None first."""
+    sorted_langs = sorted(WHISPER_LANGUAGES.items(), key=lambda item: item[1])
+    return [{"code": "none", "name": "None (Transcribe only)"}] + [
+        {"code": code, "name": f"{name} ({code})"} for code, name in sorted_langs
+    ]

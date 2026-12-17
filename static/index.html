@@ -52,10 +52,9 @@
       </div>
 
       <div class="control-item">
-        <label for="taskSelect">Task</label>
-        <select id="taskSelect">
-          <option value="transcribe">Transcribe</option>
-          <option value="translate">Translate to English</option>
+        <label for="translateSelect">Translate To</label>
+        <select id="translateSelect">
+          <option value="none">None (Transcribe only)</option>
         </select>
       </div>
 
@@ -65,7 +64,7 @@
     <section id="settingsPanel" class="settings-panel hidden">
       <div class="settings-grid">
         <div class="setting-card">
-          <h3>API Configuration</h3>
+          <h3>ASR API Configuration</h3>
           <div id="cloudSettings" class="sub-settings">
             <div class="preset-row">
               <span>Presets:</span>
@@ -93,6 +92,30 @@
               </div>
             </label>
             <input type="text" id="cloudModelCustomInput" class="hidden" placeholder="Enter custom model name" />
+          </div>
+        </div>
+
+        <div class="setting-card">
+          <h3>Translation LLM</h3>
+          <div class="sub-settings">
+            <label>
+              Base URL
+              <input type="url" id="translationBaseUrlInput" placeholder="http://localhost:28894/v1" />
+            </label>
+            <label>
+              API Key
+              <input type="password" id="translationApiKeyInput" placeholder="not-needed or API key" />
+            </label>
+            <label>
+              LLM Model
+              <div class="input-row">
+                <select id="translationModelSelect">
+                  <option value="__custom__">Custom model...</option>
+                </select>
+                <button type="button" id="refreshTranslationModelsBtn" class="btn btn-ghost" title="Fetch LLM models from /v1/models">Refresh</button>
+              </div>
+            </label>
+            <input type="text" id="translationModelCustomInput" class="hidden" placeholder="Enter translation LLM model name" />
           </div>
         </div>
 
@@ -131,7 +154,10 @@
 
       <div id="partialRow" class="partial-row hidden">
         <span class="partial-tag">LIVE</span>
-        <span id="partialText"></span>
+        <div class="partial-content">
+          <div id="partialText"></div>
+          <div id="partialTranslation" class="segment-translation hidden"></div>
+        </div>
       </div>
 
       <footer class="transcript-footer">

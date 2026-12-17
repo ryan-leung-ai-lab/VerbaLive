@@ -43,7 +43,8 @@ def test_health_and_config_endpoints():
         assert cfg.status_code == 200
         cfg_data = cfg.json()
         assert "cloud_model" in cfg_data
-        assert "local_model" not in cfg_data
+        assert "target_languages" in cfg_data
+        assert cfg_data["target_languages"][0]["code"] == "none"
 
         idx = client.get("/")
         assert idx.status_code == 200
@@ -64,13 +65,17 @@ def test_websocket_config_and_ping():
                 {
                     "type": "config",
                     "language": "zh",
+                    "target_language": "ja",
                     "cloud_model": "whisper-large-v3-asr-fp16",
+                    "translation_model": "qwen2.5-7b-instruct",
                 }
             )
             ack = ws.receive_json()
             assert ack["type"] == "config_ack"
             assert ack["language"] == "zh"
+            assert ack["target_language"] == "ja"
             assert ack["cloud_model"] == "whisper-large-v3-asr-fp16"
+            assert ack["translation_model"] == "qwen2.5-7b-instruct"
 
 
 def test_cloud_engine_mock():
@@ -134,9 +139,9 @@ def test_cloud_models_endpoint(monkeypatch):
         assert data["models"] == ["whisper-large-v3-asr-fp16", "whisper-large-v3"]
 
 
-def test_streaming_session_partial_and_final():
+def test_streaming_session_partial_and_final_with_translation():
     import asyncio
-    from app.engines import TranscriptionResult
+    from app.engines import LLMTranslator, TranscriptionResult
     from app.streaming import StreamingSession
 
     sent: list[dict] = []
@@ -149,12 +154,22 @@ def test_streaming_session_partial_and_final():
         return_value=TranscriptionResult(text="hello world", language="en", duration=1.0)
     )
 
-    session = StreamingSession(cloud_engine=engine, send_fn=fake_send)
+    translator = LLMTranslator("http://localhost:28894/v1", "not-needed", "qwen2.5-7b-instruct")
+    translator.translate = AsyncMock(return_value="こんにちは世界")
+
+    session = StreamingSession(cloud_engine=engine, translator=translator, send_fn=fake_send)
+    session.update_config({"target_language": "ja"})
     session._is_speaking = True
     audio = np.zeros(16000, dtype=np.float32)
 
     asyncio.run(session._run_partial(1, audio))
     asyncio.run(session._run_final(1, audio, 0.0, 1.0))
 
-    assert any(m["type"] == "partial" and m["text"] == "hello world" for m in sent)
-    assert any(m["type"] == "final" and m["text"] == "hello world" for m in sent)
+    assert any(
+        m["type"] == "partial" and m["text"] == "hello world" and m["translated_text"] == "こんにちは世界"
+        for m in sent
+    )
+    assert any(
+        m["type"] == "final" and m["text"] == "hello world" and m["translated_text"] == "こんにちは世界"
+        for m in sent
+    )
