@@ -31,7 +31,7 @@
   const vadVal = document.getElementById("vadVal");
 
   const headerModelSelect = document.getElementById("headerModelSelect");
-  const wsBadge = document.getElementById("wsBadge");
+  const headerTranslationModelSelect = document.getElementById("headerTranslationModelSelect");
   const vadDot = document.getElementById("vadDot");
   const vadLabel = document.getElementById("vadLabel");
   const canvas = document.getElementById("waveformCanvas");
@@ -84,7 +84,7 @@
 
       const hOpt = document.createElement("option");
       hOpt.value = modelId;
-      hOpt.textContent = `API: ${modelId}`;
+      hOpt.textContent = modelId;
       headerModelSelect.appendChild(hOpt);
     });
 
@@ -111,10 +111,34 @@
     if (!hasOpt) {
       const hOpt = document.createElement("option");
       hOpt.value = model;
-      hOpt.textContent = `API: ${model}`;
+      hOpt.textContent = model;
       headerModelSelect.insertBefore(hOpt, headerModelSelect.firstChild);
     }
     headerModelSelect.value = model;
+  }
+
+  function updateTranslationBadge() {
+    const model = getSelectedTranslationModel();
+    headerTranslationModelSelect.classList.remove("warn");
+    if (!model) {
+      const hasEmpty = Array.from(headerTranslationModelSelect.options).some((o) => o.value === "");
+      if (!hasEmpty) {
+        const emptyOpt = document.createElement("option");
+        emptyOpt.value = "";
+        emptyOpt.textContent = "LLM: None";
+        headerTranslationModelSelect.insertBefore(emptyOpt, headerTranslationModelSelect.firstChild);
+      }
+      headerTranslationModelSelect.value = "";
+      return;
+    }
+    const hasOpt = Array.from(headerTranslationModelSelect.options).some((o) => o.value === model);
+    if (!hasOpt) {
+      const hOpt = document.createElement("option");
+      hOpt.value = model;
+      hOpt.textContent = model;
+      headerTranslationModelSelect.insertBefore(hOpt, headerTranslationModelSelect.firstChild);
+    }
+    headerTranslationModelSelect.value = model;
   }
 
   function showToast(msg) {
@@ -138,11 +162,17 @@
     }
 
     translationModelSelect.innerHTML = "";
+    headerTranslationModelSelect.innerHTML = "";
     unique.forEach((modelId) => {
       const opt = document.createElement("option");
       opt.value = modelId;
       opt.textContent = modelId;
       translationModelSelect.appendChild(opt);
+
+      const hOpt = document.createElement("option");
+      hOpt.value = modelId;
+      hOpt.textContent = modelId;
+      headerTranslationModelSelect.appendChild(hOpt);
     });
 
     const customOpt = document.createElement("option");
@@ -152,14 +182,18 @@
 
     if (current) {
       translationModelSelect.value = current;
+      headerTranslationModelSelect.value = current;
       translationModelCustomInput.classList.add("hidden");
     } else if (unique.length > 0) {
       const nonAsr = unique.find((m) => !/whisper|asr/i.test(m));
-      translationModelSelect.value = nonAsr || unique[0];
+      const chosen = nonAsr || unique[0];
+      translationModelSelect.value = chosen;
+      headerTranslationModelSelect.value = chosen;
       translationModelCustomInput.classList.add("hidden");
     } else {
       translationModelSelect.value = "__custom__";
       translationModelCustomInput.classList.remove("hidden");
+      updateTranslationBadge();
     }
   }
 
@@ -490,8 +524,6 @@
       ws.binaryType = "arraybuffer";
 
       ws.onopen = async () => {
-        wsBadge.textContent = "WS: Connected";
-        wsBadge.className = "badge ok";
         sendConfigIfConnected();
 
         audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -553,8 +585,6 @@
       };
 
       ws.onclose = () => {
-        wsBadge.textContent = "WS: Disconnected";
-        wsBadge.className = "badge";
         if (isStreaming) stopStreaming();
       };
 
@@ -787,12 +817,29 @@
     });
   });
 
+  headerTranslationModelSelect.addEventListener("change", () => {
+    const chosen = headerTranslationModelSelect.value;
+    const hasOpt = Array.from(translationModelSelect.options).some((o) => o.value === chosen);
+    if (hasOpt) {
+      translationModelSelect.value = chosen;
+      translationModelCustomInput.classList.add("hidden");
+    } else if (chosen) {
+      translationModelSelect.value = "__custom__";
+      translationModelCustomInput.value = chosen;
+      translationModelCustomInput.classList.remove("hidden");
+    }
+    updateTranslationBadge();
+    sendConfigIfConnected();
+  });
+
   translationModelSelect.addEventListener("change", () => {
     translationModelCustomInput.classList.toggle("hidden", translationModelSelect.value !== "__custom__");
+    updateTranslationBadge();
     sendConfigIfConnected();
   });
 
   translationModelCustomInput.addEventListener("input", () => {
+    updateTranslationBadge();
     sendConfigIfConnected();
   });
 

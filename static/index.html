@@ -18,10 +18,12 @@
       </div>
 
       <div class="status-group">
-        <select id="headerModelSelect" class="badge-select" aria-label="Active Model" title="Select active model">
-          <option value="whisper-large-v3-asr-fp16">API: whisper-large-v3-asr-fp16</option>
+        <select id="headerModelSelect" class="badge-select" aria-label="ASR Model" title="Select ASR model">
+          <option value="whisper-large-v3-asr-fp16">whisper-large-v3-asr-fp16</option>
         </select>
-        <span class="badge" id="wsBadge">WS: Disconnected</span>
+        <select id="headerTranslationModelSelect" class="badge-select" aria-label="LLM Model" title="Select translation LLM model">
+          <option value="">LLM: None</option>
+        </select>
       </div>
     </header>
 
