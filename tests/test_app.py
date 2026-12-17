@@ -213,9 +213,12 @@ def test_transcribe_uploaded_file_endpoint(monkeypatch):
             for line in res.text.splitlines()
             if line.startswith("data: ")
         ]
-        seg_events = [e for e in events if e["type"] == "segment"]
-        assert len(seg_events) >= 1
-        assert seg_events[0]["text"] == "Testing file upload."
-        assert seg_events[0]["translated_text"] == "測試檔案上傳。"
-        assert any(e["type"] == "progress" and e["percent"] == 100 for e in events)
+        seg_idx = next(i for i, e in enumerate(events) if e["type"] == "segment")
+        trans_idx = next(i for i, e in enumerate(events) if e["type"] == "translation")
+        assert seg_idx < trans_idx
+        assert events[seg_idx]["text"] == "Testing file upload."
+        assert events[trans_idx]["segment_id"] == events[seg_idx]["segment_id"]
+        assert events[trans_idx]["translated_text"] == "測試檔案上傳。"
+        assert any(e["type"] == "progress" and e["phase"] == "transcribe" and e["percent"] == 100 for e in events)
+        assert any(e["type"] == "progress" and e["phase"] == "translate" and e["percent"] == 100 for e in events)
         assert any(e["type"] == "done" for e in events)

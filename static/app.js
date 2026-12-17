@@ -51,6 +51,7 @@
   const toastEl = document.getElementById("toast");
 
   let isStreaming = false;
+  let isUploading = false;
   let ws = null;
   let audioCtx = null;
   let mediaStream = null;
@@ -353,6 +354,9 @@
 
     const el = document.createElement("div");
     el.className = "segment-item";
+    if (seg.segment_id !== undefined && seg.segment_id !== null) {
+      el.dataset.segmentId = String(seg.segment_id);
+    }
 
     const meta = document.createElement("div");
     meta.className = "segment-meta";
@@ -382,6 +386,27 @@
 
     transcriptList.appendChild(el);
     transcriptList.scrollTop = transcriptList.scrollHeight;
+  }
+
+  function updateSegmentTranslation(segmentId, translatedText, targetLanguage) {
+    if (!segmentId || !translatedText) return;
+    const seg = segments.find((s) => String(s.segment_id) === String(segmentId));
+    if (seg) {
+      seg.translated_text = translatedText;
+      seg.target_language = targetLanguage;
+    }
+
+    const el = transcriptList.querySelector(`.segment-item[data-segment-id="${CSS.escape(String(segmentId))}"]`);
+    if (!el) return;
+
+    let transEl = el.querySelector(".segment-translation");
+    if (!transEl) {
+      transEl = document.createElement("div");
+      transEl.className = "segment-translation";
+      el.appendChild(transEl);
+    }
+    const tag = targetLanguage ? `[${targetLanguage.toUpperCase()}] ` : "";
+    transEl.textContent = `→ ${tag}${translatedText}`;
   }
 
   function drawIdleWaveform() {
@@ -424,6 +449,9 @@
   }
 
   async function startStreaming() {
+    if (isUploading || isStreaming) return;
+    uploadBtn.disabled = true;
+    audioFileInput.disabled = true;
     try {
       const constraints = {
         audio: {
@@ -554,11 +582,18 @@
     recordDot.classList.remove("recording");
     vadDot.classList.remove("active");
     vadLabel.textContent = "Idle";
+    if (!isUploading) {
+      uploadBtn.disabled = false;
+      audioFileInput.disabled = false;
+    }
   }
 
   async function handleAudioFileUpload(file) {
-    if (!file) return;
+    if (!file || isStreaming || isUploading) return;
+    isUploading = true;
+    toggleBtn.disabled = true;
     uploadBtn.disabled = true;
+    audioFileInput.disabled = true;
     const prevBtnText = uploadBtn.textContent;
     uploadBtn.textContent = "Transcribing...";
     vadLabel.textContent = "Transcribing file...";
@@ -606,6 +641,7 @@
         if (msg.type === "segment") {
           receivedCount += 1;
           appendFinalSegment({
+            segment_id: msg.segment_id,
             start: Number(msg.start || 0),
             end: Number(msg.end || 0),
             text: msg.text,
@@ -613,14 +649,21 @@
             translated_text: msg.translated_text,
             target_language: msg.target_language,
           });
+        } else if (msg.type === "translation") {
+          updateSegmentTranslation(msg.segment_id, msg.translated_text, msg.target_language);
         } else if (msg.type === "progress") {
-          uploadBtn.textContent = `Transcribing... ${msg.percent}%`;
-          vadLabel.textContent = `Transcribing file (${msg.percent}%)`;
+          if (msg.phase === "translate") {
+            uploadBtn.textContent = `Translating... ${msg.percent}%`;
+            vadLabel.textContent = `Translating (${msg.percent}%)`;
+          } else {
+            uploadBtn.textContent = `Transcribing... ${msg.percent}%`;
+            vadLabel.textContent = `Transcribing file (${msg.percent}%)`;
+          }
         } else if (msg.type === "error") {
           showToast(`Error: ${msg.message}`);
         } else if (msg.type === "done") {
           if (receivedCount > 0) {
-            showToast(`Finished transcribing ${file.name}`);
+            showToast(`Finished processing ${file.name}`);
           } else {
             showToast("No speech detected in uploaded audio.");
           }
@@ -641,7 +684,10 @@
     } catch (err) {
       showToast(`Upload transcription error: ${err.message}`);
     } finally {
+      isUploading = false;
+      toggleBtn.disabled = false;
       uploadBtn.disabled = false;
+      audioFileInput.disabled = false;
       uploadBtn.textContent = prevBtnText;
       vadLabel.textContent = isStreaming ? "Listening..." : "Idle";
       audioFileInput.value = "";

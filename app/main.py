@@ -173,28 +173,53 @@ async def transcribe_uploaded_file(
                     if result.text
                     else []
                 )
-                for seg in segs:
-                    payload: dict[str, Any] = {
-                        "type": "segment",
-                        "start": seg["start"],
-                        "end": seg["end"],
-                        "text": seg["text"],
-                        "language": result.language,
-                    }
-                    if tgt_lang and seg["text"]:
+                transcribed_items: list[tuple[str, str, Optional[str]]] = []
+                for idx, seg in enumerate(segs, start=1):
+                    seg_id = f"file-{idx}"
+                    yield sse(
+                        {
+                            "type": "segment",
+                            "segment_id": seg_id,
+                            "start": seg["start"],
+                            "end": seg["end"],
+                            "text": seg["text"],
+                            "language": result.language,
+                        }
+                    )
+                    if seg["text"]:
+                        transcribed_items.append((seg_id, seg["text"], result.language))
+
+                if tgt_lang and transcribed_items:
+                    total_t = len(transcribed_items)
+                    yield sse({"type": "progress", "phase": "translate", "percent": 0})
+                    for t_idx, (seg_id, seg_text, seg_lang) in enumerate(transcribed_items, start=1):
                         try:
-                            payload["translated_text"] = await llm_translator.translate(
-                                text=seg["text"],
+                            translated = await llm_translator.translate(
+                                text=seg_text,
                                 target_language=tgt_lang,
-                                source_language=result.language or src_lang,
+                                source_language=seg_lang or src_lang,
                                 model_name=translation_model or settings.translation_model,
                                 base_url=translation_base_url or settings.translation_base_url,
                                 api_key=translation_api_key or settings.translation_api_key,
                             )
-                            payload["target_language"] = tgt_lang
+                            if translated:
+                                yield sse(
+                                    {
+                                        "type": "translation",
+                                        "segment_id": seg_id,
+                                        "translated_text": translated,
+                                        "target_language": tgt_lang,
+                                    }
+                                )
                         except Exception as t_exc:
                             yield sse({"type": "error", "message": str(t_exc)})
-                    yield sse(payload)
+                        yield sse(
+                            {
+                                "type": "progress",
+                                "phase": "translate",
+                                "percent": int(round((t_idx / total_t) * 100)),
+                            }
+                        )
                 yield sse({"type": "done", "duration": round(result.duration, 2), "language": result.language})
             except Exception as f_exc:
                 yield sse({"type": "error", "message": str(f_exc)})
@@ -207,6 +232,7 @@ async def transcribe_uploaded_file(
             yield sse({"type": "done", "duration": duration, "language": detected_lang})
             return
 
+        transcribed_items = []
         for idx, (start_sec, end_sec, chunk) in enumerate(chunks, start=1):
             try:
                 result = await cloud_engine.transcribe(
@@ -220,33 +246,57 @@ async def transcribe_uploaded_file(
                 if result.language:
                     detected_lang = result.language
                 if result.text:
-                    payload = {
-                        "type": "segment",
-                        "start": start_sec,
-                        "end": end_sec,
-                        "text": result.text,
-                        "language": result.language or detected_lang,
-                    }
-                    if tgt_lang:
-                        try:
-                            payload["translated_text"] = await llm_translator.translate(
-                                text=result.text,
-                                target_language=tgt_lang,
-                                source_language=result.language or src_lang,
-                                model_name=translation_model or settings.translation_model,
-                                base_url=translation_base_url or settings.translation_base_url,
-                                api_key=translation_api_key or settings.translation_api_key,
-                            )
-                            payload["target_language"] = tgt_lang
-                        except Exception as t_exc:
-                            yield sse({"type": "error", "message": str(t_exc)})
-                    yield sse(payload)
+                    seg_id = f"file-{idx}"
+                    seg_lang = result.language or detected_lang
+                    yield sse(
+                        {
+                            "type": "segment",
+                            "segment_id": seg_id,
+                            "start": start_sec,
+                            "end": end_sec,
+                            "text": result.text,
+                            "language": seg_lang,
+                        }
+                    )
+                    transcribed_items.append((seg_id, result.text, seg_lang))
             except Exception as c_exc:
                 logger.warning("Chunk %d/%d transcription error: %s", idx, total_chunks, c_exc)
                 yield sse({"type": "error", "message": str(c_exc)})
 
             percent = int(round((idx / total_chunks) * 100))
-            yield sse({"type": "progress", "percent": percent})
+            yield sse({"type": "progress", "phase": "transcribe", "percent": percent})
+
+        if tgt_lang and transcribed_items:
+            total_t = len(transcribed_items)
+            yield sse({"type": "progress", "phase": "translate", "percent": 0})
+            for t_idx, (seg_id, seg_text, seg_lang) in enumerate(transcribed_items, start=1):
+                try:
+                    translated = await llm_translator.translate(
+                        text=seg_text,
+                        target_language=tgt_lang,
+                        source_language=seg_lang or src_lang,
+                        model_name=translation_model or settings.translation_model,
+                        base_url=translation_base_url or settings.translation_base_url,
+                        api_key=translation_api_key or settings.translation_api_key,
+                    )
+                    if translated:
+                        yield sse(
+                            {
+                                "type": "translation",
+                                "segment_id": seg_id,
+                                "translated_text": translated,
+                                "target_language": tgt_lang,
+                            }
+                        )
+                except Exception as t_exc:
+                    yield sse({"type": "error", "message": str(t_exc)})
+                yield sse(
+                    {
+                        "type": "progress",
+                        "phase": "translate",
+                        "percent": int(round((t_idx / total_t) * 100)),
+                    }
+                )
 
         yield sse({"type": "done", "duration": duration, "language": detected_lang})
 
