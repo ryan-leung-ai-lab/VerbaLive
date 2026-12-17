@@ -99,7 +99,7 @@
       backend: getSelectedBackend(),
       language: langSelect.value,
       task: taskSelect.value,
-      local_model: localModelSelect.value,
+      local_model: localModelSelect.value.trim(),
       cloud_model: cloudModelInput.value.trim(),
       base_url: baseUrlInput.value.trim(),
       api_key: apiKeyInput.value.trim(),
@@ -418,6 +418,11 @@
       sendConfigIfConnected();
       showToast(`Preset applied: ${btn.textContent}`);
     });
+  });
+
+  localModelSelect.addEventListener("input", () => {
+    updateEngineBadge();
+    sendConfigIfConnected();
   });
 
   localModelSelect.addEventListener("change", () => {

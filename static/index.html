@@ -78,14 +78,15 @@
           <div id="localSettings" class="sub-settings">
             <label>
               Local Model
-              <select id="localModelSelect">
-                <option value="large-v3">large-v3 (Best accuracy)</option>
-                <option value="large-v3-turbo">large-v3-turbo (Fast)</option>
-                <option value="distil-large-v3">distil-large-v3</option>
-                <option value="medium">medium</option>
-                <option value="small">small</option>
-                <option value="base">base</option>
-              </select>
+              <input type="text" id="localModelSelect" list="localModelList" value="large-v3" placeholder="e.g. large-v3 or HF model ID" />
+              <datalist id="localModelList">
+                <option value="large-v3">Best accuracy</option>
+                <option value="large-v3-turbo">Fast</option>
+                <option value="distil-large-v3">Distilled English</option>
+                <option value="medium"></option>
+                <option value="small"></option>
+                <option value="base"></option>
+              </datalist>
             </label>
             <p class="hint" id="localDeviceHint">Device: auto</p>
           </div>
@@ -95,6 +96,7 @@
               <span>Presets:</span>
               <button type="button" class="preset-btn" data-url="https://api.openai.com/v1" data-model="whisper-1">OpenAI</button>
               <button type="button" class="preset-btn" data-url="https://api.groq.com/openai/v1" data-model="whisper-large-v3">Groq</button>
+              <button type="button" class="preset-btn" data-url="http://localhost:28894/v1" data-model="whisper-large-v3-asr-fp16">omlx</button>
               <button type="button" class="preset-btn" data-url="http://localhost:8001/v1" data-model="Systran/faster-whisper-large-v3">Local Speaches/vLLM</button>
             </div>
             <label>
@@ -107,7 +109,16 @@
             </label>
             <label>
               Model Name
-              <input type="text" id="cloudModelInput" value="whisper-large-v3" />
+              <input type="text" id="cloudModelInput" list="cloudModelList" value="whisper-large-v3" placeholder="Select or type model name" />
+              <datalist id="cloudModelList">
+                <option value="whisper-large-v3"></option>
+                <option value="whisper-large-v3-asr-fp16"></option>
+                <option value="whisper-large-v3-turbo"></option>
+                <option value="whisper-1"></option>
+                <option value="gpt-4o-transcribe"></option>
+                <option value="gpt-4o-mini-transcribe"></option>
+                <option value="Systran/faster-whisper-large-v3"></option>
+              </datalist>
             </label>
           </div>
         </div>
