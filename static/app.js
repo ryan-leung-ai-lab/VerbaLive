@@ -564,17 +564,6 @@
     settingsPanel.classList.toggle("hidden");
   });
 
-  document.querySelectorAll(".preset-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      baseUrlInput.value = btn.dataset.url;
-      populateCloudModelSelect([], btn.dataset.model);
-      updateEngineBadge();
-      sendConfigIfConnected();
-      fetchCloudModels(true);
-      showToast(`Preset applied: ${btn.textContent}`);
-    });
-  });
-
   if (refreshModelsBtn) {
     refreshModelsBtn.addEventListener("click", () => fetchCloudModels(false));
   }

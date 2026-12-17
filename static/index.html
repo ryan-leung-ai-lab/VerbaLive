@@ -66,13 +66,6 @@
         <div class="setting-card">
           <h3>ASR API Configuration</h3>
           <div id="cloudSettings" class="sub-settings">
-            <div class="preset-row">
-              <span>Presets:</span>
-              <button type="button" class="preset-btn" data-url="https://api.openai.com/v1" data-model="whisper-1">OpenAI</button>
-              <button type="button" class="preset-btn" data-url="https://api.groq.com/openai/v1" data-model="whisper-large-v3">Groq</button>
-              <button type="button" class="preset-btn" data-url="http://localhost:28894/v1" data-model="whisper-large-v3-asr-fp16">omlx</button>
-              <button type="button" class="preset-btn" data-url="http://localhost:8001/v1" data-model="Systran/faster-whisper-large-v3">Local Speaches/vLLM</button>
-            </div>
             <label>
               Base URL
               <input type="url" id="baseUrlInput" placeholder="https://api.openai.com/v1" />
@@ -96,7 +89,7 @@
         </div>
 
         <div class="setting-card">
-          <h3>Translation LLM</h3>
+          <h3>Translation API Configuration</h3>
           <div class="sub-settings">
             <label>
               Base URL
