@@ -221,6 +221,12 @@ select:focus, input:focus {
   background: #232c3d;
 }
 
+.btn-icon {
+  width: 37px;
+  padding: 0;
+  flex-shrink: 0;
+}
+
 .btn-ghost {
   background: transparent;
   color: var(--muted);
