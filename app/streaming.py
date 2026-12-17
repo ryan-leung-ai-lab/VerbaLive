@@ -230,7 +230,7 @@ class StreamingSession:
         self._background_tasks.add(task)
         task.add_done_callback(self._background_tasks.discard)
 
-    async def _transcribe(self, audio: np.ndarray, _is_partial: bool) -> TranscriptionResult:
+    async def _transcribe(self, audio: np.ndarray) -> TranscriptionResult:
         return await self.cloud_engine.transcribe(
             audio=audio,
             language=self.config.language,
@@ -243,7 +243,7 @@ class StreamingSession:
     async def _run_partial(self, segment_id: int, audio: np.ndarray) -> None:
         self._partial_in_flight = True
         try:
-            result = await self._transcribe(audio, is_partial=True)
+            result = await self._transcribe(audio)
             # Only send if we're still on the same active segment
             if not self._closed and self._is_speaking and segment_id == self._segment_id and result.text:
                 await self._safe_send(
@@ -270,7 +270,7 @@ class StreamingSession:
         end_sec: float,
     ) -> None:
         try:
-            result = await self._transcribe(audio, is_partial=False)
+            result = await self._transcribe(audio)
             if not self._closed and result.text:
                 await self._safe_send(
                     {

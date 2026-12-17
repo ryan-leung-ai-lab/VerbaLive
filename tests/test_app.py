@@ -132,3 +132,29 @@ def test_cloud_models_endpoint(monkeypatch):
         data = res.json()
         assert data["error"] is None
         assert data["models"] == ["whisper-large-v3-asr-fp16", "whisper-large-v3"]
+
+
+def test_streaming_session_partial_and_final():
+    import asyncio
+    from app.engines import TranscriptionResult
+    from app.streaming import StreamingSession
+
+    sent: list[dict] = []
+
+    async def fake_send(payload: dict) -> None:
+        sent.append(payload)
+
+    engine = CloudOpenAIEngine("http://localhost:28894/v1", "not-needed", "whisper-large-v3-asr-fp16")
+    engine.transcribe = AsyncMock(
+        return_value=TranscriptionResult(text="hello world", language="en", duration=1.0)
+    )
+
+    session = StreamingSession(cloud_engine=engine, send_fn=fake_send)
+    session._is_speaking = True
+    audio = np.zeros(16000, dtype=np.float32)
+
+    asyncio.run(session._run_partial(1, audio))
+    asyncio.run(session._run_final(1, audio, 0.0, 1.0))
+
+    assert any(m["type"] == "partial" and m["text"] == "hello world" for m in sent)
+    assert any(m["type"] == "final" and m["text"] == "hello world" for m in sent)
