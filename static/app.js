@@ -369,6 +369,25 @@
       meta.appendChild(langPill);
     }
 
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "segment-delete-btn";
+    delBtn.title = "Delete segment";
+    delBtn.setAttribute("aria-label", "Delete segment");
+    delBtn.textContent = "×";
+    delBtn.addEventListener("click", () => {
+      const idx = segments.indexOf(seg);
+      if (idx !== -1) {
+        segments.splice(idx, 1);
+      }
+      el.remove();
+      statsLabel.textContent = `${segments.length} segment${segments.length === 1 ? "" : "s"}`;
+      if (segments.length === 0 && partialRow.classList.contains("hidden")) {
+        emptyState.classList.remove("hidden");
+      }
+    });
+    meta.appendChild(delBtn);
+
     const textEl = document.createElement("div");
     textEl.className = "segment-text";
     textEl.textContent = seg.text;
