@@ -18,12 +18,18 @@
       </div>
 
       <div class="status-group">
-        <select id="headerModelSelect" class="badge-select" aria-label="ASR Model" title="Select ASR model">
-          <option value="whisper-large-v3-asr-fp16">whisper-large-v3-asr-fp16</option>
-        </select>
-        <select id="headerTranslationModelSelect" class="badge-select" aria-label="LLM Model" title="Select translation LLM model">
-          <option value="">LLM: None</option>
-        </select>
+        <div class="header-model-item">
+          <label for="headerModelSelect">ASR Model</label>
+          <select id="headerModelSelect" class="badge-select" aria-label="ASR Model" title="Select ASR model">
+            <option value="whisper-large-v3-asr-fp16">whisper-large-v3-asr-fp16</option>
+          </select>
+        </div>
+        <div class="header-model-item">
+          <label for="headerTranslationModelSelect">LLM Model</label>
+          <select id="headerTranslationModelSelect" class="badge-select" aria-label="LLM Model" title="Select translation LLM model">
+            <option value="">None</option>
+          </select>
+        </div>
       </div>
     </header>
 

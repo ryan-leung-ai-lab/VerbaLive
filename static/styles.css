@@ -83,8 +83,23 @@ body {
 .status-group {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
+}
+
+.header-model-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.header-model-item label {
+  font-size: 0.65rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  padding-left: 4px;
 }
 
 .badge {
