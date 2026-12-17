@@ -22,7 +22,7 @@
   const vadRange = document.getElementById("vadRange");
   const vadVal = document.getElementById("vadVal");
 
-  const engineBadge = document.getElementById("engineBadge");
+  const headerModelSelect = document.getElementById("headerModelSelect");
   const wsBadge = document.getElementById("wsBadge");
   const vadDot = document.getElementById("vadDot");
   const vadLabel = document.getElementById("vadLabel");
@@ -65,11 +65,17 @@
     }
 
     cloudModelSelect.innerHTML = "";
+    headerModelSelect.innerHTML = "";
     unique.forEach((modelId) => {
       const opt = document.createElement("option");
       opt.value = modelId;
       opt.textContent = modelId;
       cloudModelSelect.appendChild(opt);
+
+      const hOpt = document.createElement("option");
+      hOpt.value = modelId;
+      hOpt.textContent = `API: ${modelId}`;
+      headerModelSelect.appendChild(hOpt);
     });
 
     const customOpt = document.createElement("option");
@@ -79,17 +85,26 @@
 
     if (current) {
       cloudModelSelect.value = current;
+      headerModelSelect.value = current;
       cloudModelCustomInput.classList.add("hidden");
     } else if (unique.length > 0) {
       cloudModelSelect.value = unique[0];
+      headerModelSelect.value = unique[0];
       cloudModelCustomInput.classList.add("hidden");
     }
   }
 
   function updateEngineBadge() {
     const model = getSelectedCloudModel() || "whisper-large-v3-asr-fp16";
-    engineBadge.textContent = `API: ${model}`;
-    engineBadge.className = "badge ok";
+    headerModelSelect.classList.remove("warn");
+    const hasOpt = Array.from(headerModelSelect.options).some((o) => o.value === model);
+    if (!hasOpt) {
+      const hOpt = document.createElement("option");
+      hOpt.value = model;
+      hOpt.textContent = `API: ${model}`;
+      headerModelSelect.insertBefore(hOpt, headerModelSelect.firstChild);
+    }
+    headerModelSelect.value = model;
   }
 
   function showToast(msg) {
@@ -182,8 +197,7 @@
         fetchCloudModels(true);
       }
     } catch (err) {
-      engineBadge.textContent = "Engine: Unavailable";
-      engineBadge.className = "badge warn";
+      headerModelSelect.classList.add("warn");
     }
   }
 
@@ -453,6 +467,21 @@
       sendConfigIfConnected();
       fetchCloudModels(true);
     });
+  });
+
+  headerModelSelect.addEventListener("change", () => {
+    const chosen = headerModelSelect.value;
+    const hasOpt = Array.from(cloudModelSelect.options).some((o) => o.value === chosen);
+    if (hasOpt) {
+      cloudModelSelect.value = chosen;
+      cloudModelCustomInput.classList.add("hidden");
+    } else {
+      cloudModelSelect.value = "__custom__";
+      cloudModelCustomInput.value = chosen;
+      cloudModelCustomInput.classList.remove("hidden");
+    }
+    updateEngineBadge();
+    sendConfigIfConnected();
   });
 
   cloudModelSelect.addEventListener("change", () => {
