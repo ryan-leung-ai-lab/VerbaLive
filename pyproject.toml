@@ -1,0 +1,38 @@
+[project]
+name = "verba-live"
+version = "0.1.0"
+description = "Real-time streaming speech-to-text web app powered by Whisper Large v3"
+authors = [
+    { name = "Antigravity", email = "noreply@github.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.168.1",
+    "faster-whisper>=1.2.1",
+    "numpy>=2.5.5",
+    "openai>=3.72.0",
+    "pydantic-settings>=2.16.4",
+    "python-dotenv>=1.2.4",
+    "uvicorn[standard]>=0.58.0",
+]
+
+[project.scripts]
+verba-live = "app.main:run"
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "app"
+module-root = ""
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+

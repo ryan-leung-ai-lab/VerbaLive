@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VerbaLive — Whisper Large v3 Real-Time Streaming</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-dot" id="recordDot"></div>
+        <div>
+          <h1>VerbaLive</h1>
+          <p class="subtitle">Real-Time Streaming Transcription</p>
+        </div>
+      </div>
+
+      <div class="status-group">
+        <span class="badge" id="engineBadge">Engine: Loading...</span>
+        <span class="badge" id="wsBadge">WS: Disconnected</span>
+      </div>
+    </header>
+
+    <section class="controls-bar">
+      <button id="toggleBtn" class="btn btn-primary">
+        <span id="toggleBtnIcon">●</span>
+        <span id="toggleBtnText">Start Streaming</span>
+      </button>
+
+      <div class="control-item">
+        <label for="micSelect">Microphone</label>
+        <select id="micSelect"></select>
+      </div>
+
+      <div class="control-item">
+        <label for="langSelect">Language</label>
+        <select id="langSelect">
+          <option value="auto">Auto-detect</option>
+          <option value="en">English (en)</option>
+          <option value="zh">Chinese (zh)</option>
+          <option value="yue">Cantonese (yue)</option>
+          <option value="ja">Japanese (ja)</option>
+          <option value="ko">Korean (ko)</option>
+          <option value="es">Spanish (es)</option>
+          <option value="fr">French (fr)</option>
+          <option value="de">German (de)</option>
+        </select>
+      </div>
+
+      <div class="control-item">
+        <label for="taskSelect">Task</label>
+        <select id="taskSelect">
+          <option value="transcribe">Transcribe</option>
+          <option value="translate">Translate to English</option>
+        </select>
+      </div>
+
+      <button id="settingsToggleBtn" class="btn btn-secondary">Settings</button>
+    </section>
+
+    <section id="settingsPanel" class="settings-panel hidden">
+      <div class="settings-grid">
+        <div class="setting-card">
+          <h3>Inference Backend</h3>
+          <div class="radio-group">
+            <label class="radio-pill">
+              <input type="radio" name="backend" value="local" checked />
+              <span>Local (faster-whisper)</span>
+            </label>
+            <label class="radio-pill">
+              <input type="radio" name="backend" value="cloud" />
+              <span>Cloud (OpenAI-compatible)</span>
+            </label>
+          </div>
+
+          <div id="localSettings" class="sub-settings">
+            <label>
+              Local Model
+              <select id="localModelSelect">
+                <option value="large-v3">large-v3 (Best accuracy)</option>
+                <option value="large-v3-turbo">large-v3-turbo (Fast)</option>
+                <option value="distil-large-v3">distil-large-v3</option>
+                <option value="medium">medium</option>
+                <option value="small">small</option>
+                <option value="base">base</option>
+              </select>
+            </label>
+            <p class="hint" id="localDeviceHint">Device: auto</p>
+          </div>
+
+          <div id="cloudSettings" class="sub-settings hidden">
+            <div class="preset-row">
+              <span>Presets:</span>
+              <button type="button" class="preset-btn" data-url="https://api.openai.com/v1" data-model="whisper-1">OpenAI</button>
+              <button type="button" class="preset-btn" data-url="https://api.groq.com/openai/v1" data-model="whisper-large-v3">Groq</button>
+              <button type="button" class="preset-btn" data-url="http://localhost:8001/v1" data-model="Systran/faster-whisper-large-v3">Local Speaches/vLLM</button>
+            </div>
+            <label>
+              Base URL
+              <input type="url" id="baseUrlInput" placeholder="https://api.openai.com/v1" />
+            </label>
+            <label>
+              API Key
+              <input type="password" id="apiKeyInput" placeholder="sk-... (or set OPENAI_API_KEY in .env)" />
+            </label>
+            <label>
+              Model Name
+              <input type="text" id="cloudModelInput" value="whisper-large-v3" />
+            </label>
+          </div>
+        </div>
+
+        <div class="setting-card">
+          <h3>Streaming &amp; VAD Tuning</h3>
+          <label>
+            Partial Update Interval: <strong id="partialVal">900 ms</strong>
+            <input type="range" id="partialRange" min="400" max="2500" step="100" value="900" />
+          </label>
+          <label>
+            End-of-Speech Silence: <strong id="silenceVal">600 ms</strong>
+            <input type="range" id="silenceRange" min="300" max="1500" step="100" value="600" />
+          </label>
+          <label>
+            VAD Sensitivity Threshold: <strong id="vadVal">0.50</strong>
+            <input type="range" id="vadRange" min="0.2" max="0.85" step="0.05" value="0.50" />
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <section class="visualizer-bar">
+      <canvas id="waveformCanvas" width="800" height="56"></canvas>
+      <div class="vad-indicator">
+        <span class="vad-dot" id="vadDot"></span>
+        <span id="vadLabel">Idle</span>
+      </div>
+    </section>
+
+    <main class="transcript-card">
+      <div id="transcriptList" class="transcript-list">
+        <div class="empty-state" id="emptyState">
+          Click <strong>Start Streaming</strong> and speak into your microphone. Real-time partial and finalized transcripts will appear here.
+        </div>
+      </div>
+
+      <div id="partialRow" class="partial-row hidden">
+        <span class="partial-tag">LIVE</span>
+        <span id="partialText"></span>
+      </div>
+
+      <footer class="transcript-footer">
+        <div class="stats" id="statsLabel">0 segments</div>
+        <div class="export-actions">
+          <button id="copyBtn" class="btn btn-ghost">Copy Text</button>
+          <button id="downloadTxtBtn" class="btn btn-ghost">Export .TXT</button>
+          <button id="downloadSrtBtn" class="btn btn-ghost">Export .SRT</button>
+          <button id="clearBtn" class="btn btn-danger-ghost">Clear</button>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
