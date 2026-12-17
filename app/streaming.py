@@ -47,6 +47,82 @@ class StreamingVAD:
         return float(np.asarray(output).item())
 
 
+def split_audio_chunks(
+    audio: np.ndarray,
+    vad_threshold: float = 0.5,
+    min_silence_ms: int = 600,
+    max_segment_sec: float = 10.0,
+) -> list[tuple[float, float, np.ndarray]]:
+    """Split 16kHz mono float32 audio into (start_sec, end_sec, chunk) segments using Silero VAD."""
+    if audio.size == 0:
+        return []
+
+    vad = StreamingVAD()
+    min_silence_samples = int(min_silence_ms * SAMPLE_RATE / 1000)
+    max_segment_samples = int(max_segment_sec * SAMPLE_RATE)
+
+    pre_roll: deque[np.ndarray] = deque(maxlen=PRE_ROLL_FRAMES)
+    speech_chunks: list[np.ndarray] = []
+    speech_samples = 0
+    is_speaking = False
+    silence_samples = 0
+    segment_start_sec = 0.0
+    total_samples = 0
+
+    segments: list[tuple[float, float, np.ndarray]] = []
+    pad = (-audio.shape[0]) % VAD_FRAME_SAMPLES
+    padded = np.pad(audio, (0, pad)) if pad else audio
+
+    for offset in range(0, padded.shape[0], VAD_FRAME_SAMPLES):
+        frame = padded[offset : offset + VAD_FRAME_SAMPLES]
+        prob = vad.process_frame(frame)
+        total_samples += VAD_FRAME_SAMPLES
+        is_speech = prob >= vad_threshold
+
+        if not is_speaking:
+            pre_roll.append(frame)
+            if is_speech:
+                is_speaking = True
+                silence_samples = 0
+                speech_chunks = list(pre_roll)
+                speech_samples = sum(c.shape[0] for c in speech_chunks)
+                segment_start_sec = max(0.0, (total_samples - speech_samples) / SAMPLE_RATE)
+        else:
+            speech_chunks.append(frame)
+            speech_samples += VAD_FRAME_SAMPLES
+            if is_speech:
+                silence_samples = 0
+            else:
+                silence_samples += VAD_FRAME_SAMPLES
+
+            if silence_samples >= min_silence_samples or speech_samples >= max_segment_samples:
+                chunk = np.concatenate(speech_chunks)
+                if chunk.shape[0] >= int(0.25 * SAMPLE_RATE):
+                    end_sec = min(total_samples / SAMPLE_RATE, audio.shape[0] / SAMPLE_RATE)
+                    segments.append((round(segment_start_sec, 2), round(end_sec, 2), chunk))
+                speech_chunks = []
+                speech_samples = 0
+                is_speaking = False
+                silence_samples = 0
+                pre_roll.clear()
+
+    if is_speaking and speech_chunks:
+        chunk = np.concatenate(speech_chunks)
+        if chunk.shape[0] >= int(0.25 * SAMPLE_RATE):
+            end_sec = audio.shape[0] / SAMPLE_RATE
+            segments.append((round(segment_start_sec, 2), round(end_sec, 2), chunk))
+
+    # Fallback: if VAD found no speech (e.g. very quiet audio), split into fixed 10s chunks
+    if not segments and audio.shape[0] >= int(0.25 * SAMPLE_RATE):
+        step = int(max_segment_sec * SAMPLE_RATE)
+        for start in range(0, audio.shape[0], step):
+            end = min(start + step, audio.shape[0])
+            if end - start >= int(0.25 * SAMPLE_RATE):
+                segments.append((round(start / SAMPLE_RATE, 2), round(end / SAMPLE_RATE, 2), audio[start:end]))
+
+    return segments
+
+
 @dataclass
 class StreamConfig:
     language: Optional[str] = None

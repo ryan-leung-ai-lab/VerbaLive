@@ -578,42 +578,65 @@
       if (translationApiKeyInput.value.trim()) {
         formData.append("translation_api_key", translationApiKeyInput.value.trim());
       }
+      formData.append("vad_threshold", vadRange.value);
+      formData.append("min_silence_ms", silenceRange.value);
 
       const res = await fetch("/api/transcribe/file", {
         method: "POST",
         body: formData,
       });
-      const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.detail || `HTTP ${res.status}`);
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.detail || `HTTP ${res.status}`);
       }
 
-      if (Array.isArray(data.segments) && data.segments.length > 0) {
-        data.segments.forEach((seg) => {
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let receivedCount = 0;
+
+      const handleEvent = (rawEvent) => {
+        const dataLines = rawEvent
+          .split("\n")
+          .filter((l) => l.startsWith("data: "))
+          .map((l) => l.slice(6));
+        if (!dataLines.length) return;
+        const msg = JSON.parse(dataLines.join("\n"));
+
+        if (msg.type === "segment") {
+          receivedCount += 1;
           appendFinalSegment({
-            start: Number(seg.start || 0),
-            end: Number(seg.end || 0),
-            text: seg.text,
-            language: data.language,
-            translated_text: seg.translated_text,
-            target_language: seg.target_language || data.target_language,
+            start: Number(msg.start || 0),
+            end: Number(msg.end || 0),
+            text: msg.text,
+            language: msg.language,
+            translated_text: msg.translated_text,
+            target_language: msg.target_language,
           });
-        });
-        showToast(`Transcribed ${file.name}`);
-      } else if (data.text) {
-        appendFinalSegment({
-          start: 0,
-          end: Number(data.duration || 0),
-          text: data.text,
-          language: data.language,
-        });
-        showToast(`Transcribed ${file.name}`);
-      } else {
-        showToast("No speech detected in uploaded audio.");
-      }
+        } else if (msg.type === "progress") {
+          uploadBtn.textContent = `Transcribing... ${msg.percent}%`;
+          vadLabel.textContent = `Transcribing file (${msg.percent}%)`;
+        } else if (msg.type === "error") {
+          showToast(`Error: ${msg.message}`);
+        } else if (msg.type === "done") {
+          if (receivedCount > 0) {
+            showToast(`Finished transcribing ${file.name}`);
+          } else {
+            showToast("No speech detected in uploaded audio.");
+          }
+        }
+      };
 
-      if (data.translation_error) {
-        showToast(`Translation warning: ${data.translation_error}`);
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split("\n\n");
+        buffer = parts.pop() || "";
+        parts.forEach(handleEvent);
+      }
+      if (buffer.trim()) {
+        handleEvent(buffer);
       }
     } catch (err) {
       showToast(`Upload transcription error: ${err.message}`);

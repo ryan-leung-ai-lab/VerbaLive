@@ -176,18 +176,18 @@ def test_streaming_session_partial_and_final_with_translation():
 
 
 def test_transcribe_uploaded_file_endpoint(monkeypatch):
+    import json
     from app import main as app_main
     from app.engines import TranscriptionResult
 
     monkeypatch.setattr(
         app_main.cloud_engine,
-        "transcribe_file",
+        "transcribe",
         AsyncMock(
             return_value=TranscriptionResult(
                 text="Testing file upload.",
                 language="en",
-                duration=2.5,
-                segments=[{"start": 0.0, "end": 2.5, "text": "Testing file upload."}],
+                duration=1.0,
             )
         ),
     )
@@ -197,14 +197,25 @@ def test_transcribe_uploaded_file_endpoint(monkeypatch):
         AsyncMock(return_value="測試檔案上傳。"),
     )
 
+    wav_bytes = pcm_float32_to_wav_bytes(np.zeros(16000, dtype=np.float32), sample_rate=16000)
+
     with TestClient(app) as client:
         res = client.post(
             "/api/transcribe/file",
-            files={"file": ("sample.wav", b"RIFFfakewavbytes", "audio/wav")},
+            files={"file": ("sample.wav", wav_bytes, "audio/wav")},
             data={"language": "en", "target_language": "zh"},
         )
         assert res.status_code == 200
-        body = res.json()
-        assert body["text"] == "Testing file upload."
-        assert body["language"] == "en"
-        assert body["segments"][0]["translated_text"] == "測試檔案上傳。"
+        assert res.headers["content-type"].startswith("text/event-stream")
+
+        events = [
+            json.loads(line[6:])
+            for line in res.text.splitlines()
+            if line.startswith("data: ")
+        ]
+        seg_events = [e for e in events if e["type"] == "segment"]
+        assert len(seg_events) >= 1
+        assert seg_events[0]["text"] == "Testing file upload."
+        assert seg_events[0]["translated_text"] == "測試檔案上傳。"
+        assert any(e["type"] == "progress" and e["percent"] == 100 for e in events)
+        assert any(e["type"] == "done" for e in events)

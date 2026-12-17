@@ -6,6 +6,7 @@ import wave
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+import av
 import httpx
 import numpy as np
 from openai import AsyncOpenAI
@@ -32,6 +33,28 @@ def pcm_float32_to_wav_bytes(audio: np.ndarray, sample_rate: int = 16000) -> byt
         wf.setframerate(sample_rate)
         wf.writeframes(pcm16.tobytes())
     return buf.getvalue()
+
+
+def decode_audio_to_16k_mono(file_bytes: bytes) -> np.ndarray:
+    """Decode uploaded audio/video bytes into 16kHz mono float32 PCM [-1.0, 1.0]."""
+    resampler = av.AudioResampler(format="flt", layout="mono", rate=16000)
+    chunks: list[np.ndarray] = []
+    with av.open(io.BytesIO(file_bytes)) as container:
+        audio_stream = next((s for s in container.streams if s.type == "audio"), None)
+        if audio_stream is None:
+            raise ValueError("No audio stream found in uploaded file.")
+        for frame in container.decode(audio_stream):
+            for resampled in resampler.resample(frame):
+                arr = resampled.to_ndarray().reshape(-1).astype(np.float32, copy=False)
+                if arr.size:
+                    chunks.append(arr)
+        for resampled in resampler.resample(None):
+            arr = resampled.to_ndarray().reshape(-1).astype(np.float32, copy=False)
+            if arr.size:
+                chunks.append(arr)
+    if not chunks:
+        return np.empty(0, dtype=np.float32)
+    return np.concatenate(chunks)
 
 
 class CloudOpenAIEngine:

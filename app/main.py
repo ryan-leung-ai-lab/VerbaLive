@@ -8,15 +8,15 @@ from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from faster_whisper.vad import get_vad_model
 from pydantic import BaseModel
 
 from app.config import settings
-from app.engines import CloudOpenAIEngine, LLMTranslator
+from app.engines import CloudOpenAIEngine, LLMTranslator, decode_audio_to_16k_mono
 from app.languages import get_language_options, get_target_language_options
-from app.streaming import StreamingSession
+from app.streaming import StreamingSession, split_audio_chunks
 
 logging.basicConfig(
     level=logging.INFO,
@@ -129,60 +129,132 @@ async def transcribe_uploaded_file(
     translation_model: Optional[str] = Form(None),
     translation_base_url: Optional[str] = Form(None),
     translation_api_key: Optional[str] = Form(None),
-) -> dict[str, Any]:
+    vad_threshold: float = Form(settings.vad_threshold),
+    min_silence_ms: int = Form(settings.min_silence_ms),
+):
     file_bytes = await file.read()
     if not file_bytes:
         raise HTTPException(status_code=400, detail="Uploaded audio file is empty.")
 
     src_lang = language if language and language != "auto" else None
     tgt_lang = target_language if target_language and target_language != "none" else None
+    filename = file.filename or "audio.wav"
+    content_type = file.content_type
 
-    try:
-        result = await cloud_engine.transcribe_file(
-            file_bytes=file_bytes,
-            filename=file.filename or "audio.wav",
-            content_type=file.content_type,
-            language=src_lang,
-            task="transcribe",
-            model_name=cloud_model or settings.openai_model,
-            base_url=base_url or settings.openai_base_url,
-            api_key=api_key or settings.openai_api_key,
-        )
-    except Exception as exc:
-        logger.exception("File transcription error")
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-    segments = list(result.segments)
-    if not segments and result.text:
-        segments = [{"start": 0.0, "end": round(result.duration, 2), "text": result.text}]
-
-    translation_error: Optional[str] = None
-    if tgt_lang and segments:
-        async def _translate_seg(seg: dict[str, Any]) -> None:
-            seg["translated_text"] = await llm_translator.translate(
-                text=seg["text"],
-                target_language=tgt_lang,
-                source_language=result.language or src_lang,
-                model_name=translation_model or settings.translation_model,
-                base_url=translation_base_url or settings.translation_base_url,
-                api_key=translation_api_key or settings.translation_api_key,
-            )
-            seg["target_language"] = tgt_lang
+    async def event_stream():
+        def sse(payload: dict[str, Any]) -> str:
+            return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
         try:
-            await asyncio.gather(*(_translate_seg(seg) for seg in segments))
+            audio = await asyncio.to_thread(decode_audio_to_16k_mono, file_bytes)
+            duration = round(float(audio.shape[0]) / 16000.0, 2)
+            chunks = await asyncio.to_thread(
+                split_audio_chunks,
+                audio,
+                vad_threshold,
+                min_silence_ms,
+                10.0,
+            )
         except Exception as exc:
-            logger.warning("File translation error: %s", exc)
-            translation_error = str(exc)
+            logger.warning("PyAV decode failed (%s); falling back to single-shot upload.", exc)
+            try:
+                result = await cloud_engine.transcribe_file(
+                    file_bytes=file_bytes,
+                    filename=filename,
+                    content_type=content_type,
+                    language=src_lang,
+                    task="transcribe",
+                    model_name=cloud_model or settings.openai_model,
+                    base_url=base_url or settings.openai_base_url,
+                    api_key=api_key or settings.openai_api_key,
+                )
+                segs = list(result.segments) or (
+                    [{"start": 0.0, "end": round(result.duration, 2), "text": result.text}]
+                    if result.text
+                    else []
+                )
+                for seg in segs:
+                    payload: dict[str, Any] = {
+                        "type": "segment",
+                        "start": seg["start"],
+                        "end": seg["end"],
+                        "text": seg["text"],
+                        "language": result.language,
+                    }
+                    if tgt_lang and seg["text"]:
+                        try:
+                            payload["translated_text"] = await llm_translator.translate(
+                                text=seg["text"],
+                                target_language=tgt_lang,
+                                source_language=result.language or src_lang,
+                                model_name=translation_model or settings.translation_model,
+                                base_url=translation_base_url or settings.translation_base_url,
+                                api_key=translation_api_key or settings.translation_api_key,
+                            )
+                            payload["target_language"] = tgt_lang
+                        except Exception as t_exc:
+                            yield sse({"type": "error", "message": str(t_exc)})
+                    yield sse(payload)
+                yield sse({"type": "done", "duration": round(result.duration, 2), "language": result.language})
+            except Exception as f_exc:
+                yield sse({"type": "error", "message": str(f_exc)})
+                yield sse({"type": "done", "duration": 0.0, "language": None})
+            return
 
-    return {
-        "text": result.text,
-        "language": result.language,
-        "duration": round(result.duration, 2),
-        "segments": segments,
-        "target_language": tgt_lang,
-        "translation_error": translation_error,
-    }
+        total_chunks = len(chunks)
+        detected_lang: Optional[str] = src_lang
+        if total_chunks == 0:
+            yield sse({"type": "done", "duration": duration, "language": detected_lang})
+            return
+
+        for idx, (start_sec, end_sec, chunk) in enumerate(chunks, start=1):
+            try:
+                result = await cloud_engine.transcribe(
+                    audio=chunk,
+                    language=src_lang,
+                    task="transcribe",
+                    model_name=cloud_model or settings.openai_model,
+                    base_url=base_url or settings.openai_base_url,
+                    api_key=api_key or settings.openai_api_key,
+                )
+                if result.language:
+                    detected_lang = result.language
+                if result.text:
+                    payload = {
+                        "type": "segment",
+                        "start": start_sec,
+                        "end": end_sec,
+                        "text": result.text,
+                        "language": result.language or detected_lang,
+                    }
+                    if tgt_lang:
+                        try:
+                            payload["translated_text"] = await llm_translator.translate(
+                                text=result.text,
+                                target_language=tgt_lang,
+                                source_language=result.language or src_lang,
+                                model_name=translation_model or settings.translation_model,
+                                base_url=translation_base_url or settings.translation_base_url,
+                                api_key=translation_api_key or settings.translation_api_key,
+                            )
+                            payload["target_language"] = tgt_lang
+                        except Exception as t_exc:
+                            yield sse({"type": "error", "message": str(t_exc)})
+                    yield sse(payload)
+            except Exception as c_exc:
+                logger.warning("Chunk %d/%d transcription error: %s", idx, total_chunks, c_exc)
+                yield sse({"type": "error", "message": str(c_exc)})
+
+            percent = int(round((idx / total_chunks) * 100))
+            yield sse({"type": "progress", "percent": percent})
+
+        yield sse({"type": "done", "duration": duration, "language": detected_lang})
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.websocket("/ws/transcribe")
