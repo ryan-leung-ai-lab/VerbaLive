@@ -128,3 +128,23 @@ def test_supported_languages_complete():
         assert "ne" in codes
         assert "th" in codes
         assert len(codes) == len(_LANGUAGE_CODES) + 1
+
+
+def test_cloud_models_endpoint(monkeypatch):
+    from app import main as app_main
+
+    monkeypatch.setattr(
+        app_main.cloud_engine,
+        "list_models",
+        AsyncMock(return_value=["whisper-large-v3-asr-fp16", "whisper-large-v3"]),
+    )
+
+    with TestClient(app) as client:
+        res = client.post(
+            "/api/cloud/models",
+            json={"base_url": "http://localhost:28894/v1", "api_key": "not-needed"},
+        )
+        assert res.status_code == 200
+        data = res.json()
+        assert data["error"] is None
+        assert data["models"] == ["whisper-large-v3-asr-fp16", "whisper-large-v3"]

@@ -186,6 +186,18 @@ class CloudOpenAIEngine:
             )
         return self._clients[cache_key]
 
+    async def list_models(
+        self,
+        base_url: Optional[str] = None,
+        api_key: Optional[str] = None,
+    ) -> list[str]:
+        url = (base_url or self.default_base_url).strip()
+        key = (api_key or self.default_api_key or "not-needed").strip()
+        client = self._get_client(url, key)
+        resp = await client.models.list()
+        models = [m.id for m in getattr(resp, "data", []) if getattr(m, "id", None)]
+        return sorted(dict.fromkeys(models))
+
     async def transcribe(
         self,
         audio: np.ndarray,

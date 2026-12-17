@@ -109,16 +109,11 @@
             </label>
             <label>
               Model Name
-              <input type="text" id="cloudModelInput" list="cloudModelList" value="whisper-large-v3" placeholder="Select or type model name" />
-              <datalist id="cloudModelList">
-                <option value="whisper-large-v3"></option>
-                <option value="whisper-large-v3-asr-fp16"></option>
-                <option value="whisper-large-v3-turbo"></option>
-                <option value="whisper-1"></option>
-                <option value="gpt-4o-transcribe"></option>
-                <option value="gpt-4o-mini-transcribe"></option>
-                <option value="Systran/faster-whisper-large-v3"></option>
-              </datalist>
+              <div class="input-row">
+                <input type="text" id="cloudModelInput" list="cloudModelList" value="whisper-large-v3" placeholder="Select or type model name" />
+                <button type="button" id="refreshModelsBtn" class="btn btn-ghost" title="Fetch models from /v1/models">Refresh</button>
+              </div>
+              <datalist id="cloudModelList"></datalist>
             </label>
           </div>
         </div>

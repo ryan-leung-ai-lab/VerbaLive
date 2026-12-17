@@ -283,6 +283,16 @@ select:focus, input:focus {
   gap: 10px;
 }
 
+.input-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.input-row input {
+  flex: 1;
+}
+
 .preset-row {
   display: flex;
   align-items: center;

@@ -17,6 +17,8 @@
   const baseUrlInput = document.getElementById("baseUrlInput");
   const apiKeyInput = document.getElementById("apiKeyInput");
   const cloudModelInput = document.getElementById("cloudModelInput");
+  const cloudModelList = document.getElementById("cloudModelList");
+  const refreshModelsBtn = document.getElementById("refreshModelsBtn");
 
   const partialRange = document.getElementById("partialRange");
   const partialVal = document.getElementById("partialVal");
@@ -115,6 +117,43 @@
     }
   }
 
+  async function fetchCloudModels(silent = false) {
+    const baseUrl = baseUrlInput.value.trim();
+    if (!baseUrl) return;
+    if (refreshModelsBtn) refreshModelsBtn.disabled = true;
+    try {
+      const res = await fetch("/api/cloud/models", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          base_url: baseUrl,
+          api_key: apiKeyInput.value.trim() || null,
+        }),
+      });
+      const data = await res.json();
+      if (Array.isArray(data.models) && data.models.length > 0) {
+        cloudModelList.innerHTML = "";
+        data.models.forEach((modelId) => {
+          const opt = document.createElement("option");
+          opt.value = modelId;
+          cloudModelList.appendChild(opt);
+        });
+        if (!cloudModelInput.value.trim()) {
+          cloudModelInput.value = data.models[0];
+          updateEngineBadge();
+          sendConfigIfConnected();
+        }
+        if (!silent) showToast(`Loaded ${data.models.length} model(s) from /v1/models`);
+      } else if (!silent) {
+        showToast(data.error ? `Model list error: ${data.error}` : "No models returned from /v1/models");
+      }
+    } catch (err) {
+      if (!silent) showToast(`Failed to fetch models: ${err.message}`);
+    } finally {
+      if (refreshModelsBtn) refreshModelsBtn.disabled = false;
+    }
+  }
+
   async function loadServerConfig() {
     try {
       const res = await fetch("/api/health");
@@ -150,6 +189,10 @@
       serverLocalDevice = health.local.device || "auto";
       localDeviceHint.textContent = `Device: ${health.local.device} (${health.local.compute_type})`;
       updateEngineBadge();
+
+      if (cfg.backend === "cloud" && baseUrlInput.value.trim()) {
+        fetchCloudModels(true);
+      }
     } catch (err) {
       engineBadge.textContent = "Engine: Unavailable";
       engineBadge.className = "badge warn";
@@ -407,6 +450,9 @@
       setSelectedBackend(r.value);
       updateEngineBadge();
       sendConfigIfConnected();
+      if (r.value === "cloud") {
+        fetchCloudModels(true);
+      }
     });
   });
 
@@ -416,7 +462,21 @@
       cloudModelInput.value = btn.dataset.model;
       updateEngineBadge();
       sendConfigIfConnected();
+      fetchCloudModels(true);
       showToast(`Preset applied: ${btn.textContent}`);
+    });
+  });
+
+  if (refreshModelsBtn) {
+    refreshModelsBtn.addEventListener("click", () => fetchCloudModels(false));
+  }
+
+  [baseUrlInput, apiKeyInput].forEach((el) => {
+    el.addEventListener("change", () => {
+      sendConfigIfConnected();
+      if (getSelectedBackend() === "cloud") {
+        fetchCloudModels(true);
+      }
     });
   });
 
@@ -435,7 +495,7 @@
     sendConfigIfConnected();
   });
 
-  [langSelect, taskSelect, cloudModelInput, baseUrlInput, apiKeyInput].forEach(
+  [langSelect, taskSelect, cloudModelInput].forEach(
     (el) => el.addEventListener("change", sendConfigIfConnected)
   );
 

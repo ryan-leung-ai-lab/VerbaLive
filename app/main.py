@@ -5,12 +5,13 @@ import json
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from faster_whisper.vad import get_vad_model
+from pydantic import BaseModel
 
 from app.config import settings
 from app.engines import CloudOpenAIEngine, LocalWhisperEngine
@@ -111,6 +112,24 @@ async def get_config() -> dict[str, Any]:
         "max_segment_sec": settings.max_segment_sec,
         "languages": get_language_options(),
     }
+
+
+class CloudModelsRequest(BaseModel):
+    base_url: Optional[str] = None
+    api_key: Optional[str] = None
+
+
+@app.post("/api/cloud/models")
+async def list_cloud_models(payload: CloudModelsRequest) -> dict[str, Any]:
+    try:
+        models = await cloud_engine.list_models(
+            base_url=payload.base_url,
+            api_key=payload.api_key,
+        )
+        return {"models": models, "error": None}
+    except Exception as exc:
+        logger.warning("Failed to list cloud models: %s", exc)
+        return {"models": [], "error": str(exc)}
 
 
 @app.websocket("/ws/transcribe")
