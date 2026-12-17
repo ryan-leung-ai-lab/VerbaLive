@@ -289,7 +289,7 @@ select:focus, input:focus {
   align-items: center;
 }
 
-.input-row .combobox-input-wrap {
+.input-row select {
   flex: 1;
 }
 

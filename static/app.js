@@ -13,14 +13,12 @@
   const localSettings = document.getElementById("localSettings");
   const cloudSettings = document.getElementById("cloudSettings");
   const localModelSelect = document.getElementById("localModelSelect");
-  const localModelDropdownBtn = document.getElementById("localModelDropdownBtn");
-  const localModelMenu = document.getElementById("localModelMenu");
+  const localModelCustomInput = document.getElementById("localModelCustomInput");
   const localDeviceHint = document.getElementById("localDeviceHint");
   const baseUrlInput = document.getElementById("baseUrlInput");
   const apiKeyInput = document.getElementById("apiKeyInput");
-  const cloudModelInput = document.getElementById("cloudModelInput");
-  const cloudModelDropdownBtn = document.getElementById("cloudModelDropdownBtn");
-  const cloudModelMenu = document.getElementById("cloudModelMenu");
+  const cloudModelSelect = document.getElementById("cloudModelSelect");
+  const cloudModelCustomInput = document.getElementById("cloudModelCustomInput");
   const refreshModelsBtn = document.getElementById("refreshModelsBtn");
 
   const partialRange = document.getElementById("partialRange");
@@ -61,14 +59,70 @@
   let serverLocalLoadedModel = "";
   let serverLocalDevice = "auto";
 
+  function getSelectedLocalModel() {
+    if (localModelSelect.value === "__custom__") {
+      return localModelCustomInput.value.trim() || "large-v3";
+    }
+    return localModelSelect.value || "large-v3";
+  }
+
+  function setLocalModelValue(model) {
+    const target = (model || "large-v3").trim();
+    const hasOption = Array.from(localModelSelect.options).some((o) => o.value === target);
+    if (hasOption) {
+      localModelSelect.value = target;
+      localModelCustomInput.classList.add("hidden");
+    } else {
+      localModelSelect.value = "__custom__";
+      localModelCustomInput.value = target;
+      localModelCustomInput.classList.remove("hidden");
+    }
+  }
+
+  function getSelectedCloudModel() {
+    if (cloudModelSelect.value === "__custom__") {
+      return cloudModelCustomInput.value.trim();
+    }
+    return cloudModelSelect.value.trim();
+  }
+
+  function populateCloudModelSelect(models, preferredModel = "") {
+    const current = (preferredModel || getSelectedCloudModel() || "").trim();
+    const unique = Array.from(new Set(models.filter(Boolean)));
+    if (current && !unique.includes(current)) {
+      unique.unshift(current);
+    }
+
+    cloudModelSelect.innerHTML = "";
+    unique.forEach((modelId) => {
+      const opt = document.createElement("option");
+      opt.value = modelId;
+      opt.textContent = modelId;
+      cloudModelSelect.appendChild(opt);
+    });
+
+    const customOpt = document.createElement("option");
+    customOpt.value = "__custom__";
+    customOpt.textContent = "Custom model...";
+    cloudModelSelect.appendChild(customOpt);
+
+    if (current) {
+      cloudModelSelect.value = current;
+      cloudModelCustomInput.classList.add("hidden");
+    } else if (unique.length > 0) {
+      cloudModelSelect.value = unique[0];
+      cloudModelCustomInput.classList.add("hidden");
+    }
+  }
+
   function updateEngineBadge() {
     const backend = getSelectedBackend();
     if (backend === "cloud") {
-      const model = cloudModelInput.value.trim() || "whisper-large-v3";
+      const model = getSelectedCloudModel() || "whisper-large-v3";
       engineBadge.textContent = `Cloud: ${model}`;
       engineBadge.className = "badge ok";
     } else {
-      const model = localModelSelect.value || "large-v3";
+      const model = getSelectedLocalModel();
       if (serverLocalLoaded && serverLocalLoadedModel === model) {
         engineBadge.textContent = `Local: ${model} (${serverLocalDevice})`;
         engineBadge.className = "badge ok";
@@ -104,8 +158,8 @@
       backend: getSelectedBackend(),
       language: langSelect.value,
       task: taskSelect.value,
-      local_model: localModelSelect.value.trim(),
-      cloud_model: cloudModelInput.value.trim(),
+      local_model: getSelectedLocalModel(),
+      cloud_model: getSelectedCloudModel(),
       base_url: baseUrlInput.value.trim(),
       api_key: apiKeyInput.value.trim(),
       partial_interval_ms: Number(partialRange.value),
@@ -119,116 +173,6 @@
       ws.send(JSON.stringify(buildConfigPayload()));
     }
   }
-
-  function createCombobox(inputEl, btnEl, menuEl, initialItems = [], onSelect = null) {
-    let items = initialItems;
-
-    function render(filterText = "") {
-      menuEl.innerHTML = "";
-      const q = filterText.trim().toLowerCase();
-      const filtered = q
-        ? items.filter((it) => it.value.toLowerCase().includes(q) || (it.label && it.label.toLowerCase().includes(q)))
-        : items;
-
-      if (filtered.length === 0) {
-        const empty = document.createElement("li");
-        empty.className = "combobox-empty";
-        empty.textContent = items.length === 0 ? "No models loaded (click Refresh or type manually)" : "No matching models";
-        menuEl.appendChild(empty);
-        return;
-      }
-
-      filtered.forEach((it) => {
-        const li = document.createElement("li");
-        li.className = "combobox-item";
-        if (inputEl.value.trim() === it.value) {
-          li.classList.add("active");
-        }
-        const nameSpan = document.createElement("span");
-        nameSpan.textContent = it.value;
-        li.appendChild(nameSpan);
-        if (it.label) {
-          const hintSpan = document.createElement("span");
-          hintSpan.className = "hint";
-          hintSpan.textContent = it.label;
-          li.appendChild(hintSpan);
-        }
-        li.addEventListener("mousedown", (e) => {
-          e.preventDefault();
-          inputEl.value = it.value;
-          close();
-          if (onSelect) onSelect(it.value);
-        });
-        menuEl.appendChild(li);
-      });
-    }
-
-    function open(showAll = true) {
-      render(showAll ? "" : inputEl.value);
-      menuEl.classList.remove("hidden");
-    }
-
-    function close() {
-      menuEl.classList.add("hidden");
-    }
-
-    btnEl.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (menuEl.classList.contains("hidden")) {
-        open(true);
-      } else {
-        close();
-      }
-    });
-
-    inputEl.addEventListener("focus", () => open(true));
-    inputEl.addEventListener("input", () => open(false));
-
-    document.addEventListener("click", (e) => {
-      if (!menuEl.contains(e.target) && e.target !== inputEl && e.target !== btnEl) {
-        close();
-      }
-    });
-
-    return {
-      setItems(newItems) {
-        items = newItems.map((it) => (typeof it === "string" ? { value: it } : it));
-        if (!menuEl.classList.contains("hidden")) {
-          render("");
-        }
-      },
-      close,
-    };
-  }
-
-  const localModelCombo = createCombobox(
-    localModelSelect,
-    localModelDropdownBtn,
-    localModelMenu,
-    [
-      { value: "large-v3", label: "Best accuracy" },
-      { value: "large-v3-turbo", label: "Fast" },
-      { value: "distil-large-v3", label: "Distilled EN" },
-      { value: "medium", label: "Medium" },
-      { value: "small", label: "Small" },
-      { value: "base", label: "Base" },
-    ],
-    () => {
-      updateEngineBadge();
-      sendConfigIfConnected();
-    }
-  );
-
-  const cloudModelCombo = createCombobox(
-    cloudModelInput,
-    cloudModelDropdownBtn,
-    cloudModelMenu,
-    [],
-    () => {
-      updateEngineBadge();
-      sendConfigIfConnected();
-    }
-  );
 
   async function fetchCloudModels(silent = false) {
     const baseUrl = baseUrlInput.value.trim();
@@ -245,15 +189,12 @@
       });
       const data = await res.json();
       if (Array.isArray(data.models) && data.models.length > 0) {
-        cloudModelCombo.setItems(data.models);
-        if (!cloudModelInput.value.trim()) {
-          cloudModelInput.value = data.models[0];
-          updateEngineBadge();
-          sendConfigIfConnected();
-        }
+        populateCloudModelSelect(data.models, getSelectedCloudModel());
+        updateEngineBadge();
+        sendConfigIfConnected();
         if (!silent) showToast(`Loaded ${data.models.length} model(s) from /v1/models`);
       } else {
-        cloudModelCombo.setItems([]);
+        populateCloudModelSelect([], getSelectedCloudModel() || "whisper-large-v3");
         if (!silent) {
           showToast(data.error ? `Model list error: ${data.error}` : "No models returned from /v1/models");
         }
@@ -273,9 +214,9 @@
       const cfg = await cfgRes.json();
 
       setSelectedBackend(cfg.backend || "local");
-      localModelSelect.value = cfg.local_model || "large-v3";
+      setLocalModelValue(cfg.local_model || "large-v3");
       baseUrlInput.value = cfg.openai_base_url || "https://api.openai.com/v1";
-      cloudModelInput.value = cfg.cloud_model || "whisper-large-v3";
+      populateCloudModelSelect([], cfg.cloud_model || "whisper-large-v3");
       partialRange.value = cfg.partial_interval_ms || 900;
       partialVal.textContent = `${partialRange.value} ms`;
       silenceRange.value = cfg.min_silence_ms || 600;
@@ -570,7 +511,7 @@
   document.querySelectorAll(".preset-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       baseUrlInput.value = btn.dataset.url;
-      cloudModelInput.value = btn.dataset.model;
+      populateCloudModelSelect([], btn.dataset.model);
       updateEngineBadge();
       sendConfigIfConnected();
       fetchCloudModels(true);
@@ -591,22 +532,29 @@
     });
   });
 
-  localModelSelect.addEventListener("input", () => {
-    updateEngineBadge();
-    sendConfigIfConnected();
-  });
-
   localModelSelect.addEventListener("change", () => {
+    localModelCustomInput.classList.toggle("hidden", localModelSelect.value !== "__custom__");
     updateEngineBadge();
     sendConfigIfConnected();
   });
 
-  cloudModelInput.addEventListener("input", () => {
+  localModelCustomInput.addEventListener("input", () => {
     updateEngineBadge();
     sendConfigIfConnected();
   });
 
-  [langSelect, taskSelect, cloudModelInput].forEach(
+  cloudModelSelect.addEventListener("change", () => {
+    cloudModelCustomInput.classList.toggle("hidden", cloudModelSelect.value !== "__custom__");
+    updateEngineBadge();
+    sendConfigIfConnected();
+  });
+
+  cloudModelCustomInput.addEventListener("input", () => {
+    updateEngineBadge();
+    sendConfigIfConnected();
+  });
+
+  [langSelect, taskSelect].forEach(
     (el) => el.addEventListener("change", sendConfigIfConnected)
   );
 
