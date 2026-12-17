@@ -638,7 +638,14 @@
         if (!dataLines.length) return;
         const msg = JSON.parse(dataLines.join("\n"));
 
-        if (msg.type === "segment") {
+        if (msg.type === "partial") {
+          emptyState.classList.add("hidden");
+          partialText.textContent = msg.text;
+          partialTranslation.textContent = "";
+          partialTranslation.classList.add("hidden");
+          partialRow.classList.remove("hidden");
+          transcriptList.scrollTop = transcriptList.scrollHeight;
+        } else if (msg.type === "segment") {
           receivedCount += 1;
           appendFinalSegment({
             segment_id: msg.segment_id,
@@ -649,7 +656,7 @@
             translated_text: msg.translated_text,
             target_language: msg.target_language,
           });
-        } else if (msg.type === "translation") {
+        } else if (msg.type === "translation_delta" || msg.type === "translation") {
           updateSegmentTranslation(msg.segment_id, msg.translated_text, msg.target_language);
         } else if (msg.type === "progress") {
           if (msg.phase === "translate") {

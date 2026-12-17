@@ -4,7 +4,7 @@ import io
 import logging
 import wave
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, AsyncIterator, Optional
 
 import av
 import httpx
@@ -200,6 +200,97 @@ class CloudOpenAIEngine:
             segments=segments_list,
         )
 
+    async def transcribe_file_stream(
+        self,
+        file_bytes: bytes,
+        filename: str = "audio.wav",
+        content_type: Optional[str] = None,
+        language: Optional[str] = None,
+        model_name: Optional[str] = None,
+        base_url: Optional[str] = None,
+        api_key: Optional[str] = None,
+    ) -> AsyncIterator[dict[str, Any]]:
+        """Transcribe an uploaded audio file in one batch, streaming partial text when supported."""
+        client = self._get_client(base_url, api_key)
+        model = (model_name or self.default_model).strip()
+        audio_file = (filename or "audio.wav", file_bytes, content_type or "application/octet-stream")
+
+        kwargs: dict[str, Any] = {
+            "model": model,
+            "file": audio_file,
+            "stream": True,
+        }
+        if language and language != "auto":
+            kwargs["language"] = language
+
+        try:
+            stream = await client.audio.transcriptions.create(**kwargs)
+            # If provider ignored stream=True and returned a single Transcription object
+            if not hasattr(stream, "__aiter__"):
+                text = (getattr(stream, "text", "") or "").strip()
+                yield {
+                    "type": "done",
+                    "text": text,
+                    "language": getattr(stream, "language", language),
+                    "duration": float(getattr(stream, "duration", 0.0) or 0.0),
+                    "segments": [],
+                }
+                return
+
+            full_text = ""
+            detected_lang = language
+            async for event in stream:
+                ev_type = getattr(event, "type", None) or (event.get("type") if isinstance(event, dict) else None)
+                delta = getattr(event, "delta", None) if not isinstance(event, dict) else event.get("delta")
+                text_val = getattr(event, "text", None) if not isinstance(event, dict) else event.get("text")
+
+                if ev_type == "transcript.text.delta" or (delta and ev_type != "transcript.text.done"):
+                    full_text += str(delta or "")
+                    if full_text.strip():
+                        yield {
+                            "type": "partial",
+                            "text": full_text.strip(),
+                            "language": detected_lang,
+                        }
+                elif ev_type == "transcript.text.done":
+                    if text_val:
+                        full_text = str(text_val)
+                elif text_val:
+                    full_text = str(text_val)
+                    if full_text.strip():
+                        yield {
+                            "type": "partial",
+                            "text": full_text.strip(),
+                            "language": detected_lang,
+                        }
+
+            yield {
+                "type": "done",
+                "text": full_text.strip(),
+                "language": detected_lang,
+                "duration": 0.0,
+                "segments": [],
+            }
+        except Exception as exc:
+            logger.info("Streaming transcription not supported or failed (%s); falling back to single-batch request.", exc)
+            result = await self.transcribe_file(
+                file_bytes=file_bytes,
+                filename=filename,
+                content_type=content_type,
+                language=language,
+                task="transcribe",
+                model_name=model_name,
+                base_url=base_url,
+                api_key=api_key,
+            )
+            yield {
+                "type": "done",
+                "text": result.text,
+                "language": result.language,
+                "duration": result.duration,
+                "segments": result.segments,
+            }
+
 
 class LLMTranslator:
     """OpenAI-compatible LLM chat completion translator."""
@@ -264,3 +355,50 @@ class LLMTranslator:
         )
         content = resp.choices[0].message.content if resp.choices else ""
         return (content or "").strip()
+
+    async def translate_stream(
+        self,
+        text: str,
+        target_language: str,
+        source_language: Optional[str] = None,
+        model_name: Optional[str] = None,
+        base_url: Optional[str] = None,
+        api_key: Optional[str] = None,
+    ) -> AsyncIterator[str]:
+        from app.languages import WHISPER_LANGUAGES
+
+        cleaned = text.strip()
+        if not cleaned:
+            return
+
+        model = (model_name or self.default_model).strip()
+        if not model:
+            raise ValueError("Translation LLM model is not configured. Please select one in Settings.")
+
+        target_name = WHISPER_LANGUAGES.get(target_language, target_language)
+        source_hint = (
+            f" from {WHISPER_LANGUAGES.get(source_language, source_language)}"
+            if source_language and source_language != "auto"
+            else ""
+        )
+        system_prompt = (
+            f"You are a professional translator. Translate the user's text{source_hint} "
+            f"into {target_name}. Output ONLY the translated text without any explanation, "
+            "notes, or surrounding quotes."
+        )
+
+        client = self._get_client(base_url, api_key)
+        stream = await client.chat.completions.create(
+            model=model,
+            temperature=0.1,
+            stream=True,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": cleaned},
+            ],
+        )
+        async for chunk in stream:
+            if chunk.choices and chunk.choices[0].delta:
+                delta = chunk.choices[0].delta.content
+                if delta:
+                    yield delta

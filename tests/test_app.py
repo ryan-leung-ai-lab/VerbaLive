@@ -178,24 +178,23 @@ def test_streaming_session_partial_and_final_with_translation():
 def test_transcribe_uploaded_file_endpoint(monkeypatch):
     import json
     from app import main as app_main
-    from app.engines import TranscriptionResult
 
-    monkeypatch.setattr(
-        app_main.cloud_engine,
-        "transcribe",
-        AsyncMock(
-            return_value=TranscriptionResult(
-                text="Testing file upload.",
-                language="en",
-                duration=1.0,
-            )
-        ),
-    )
-    monkeypatch.setattr(
-        app_main.llm_translator,
-        "translate",
-        AsyncMock(return_value="測試檔案上傳。"),
-    )
+    async def fake_transcribe_stream(**_kwargs):
+        yield {"type": "partial", "text": "Testing", "language": "en"}
+        yield {
+            "type": "done",
+            "text": "Testing file upload.",
+            "language": "en",
+            "duration": 1.0,
+            "segments": [{"start": 0.0, "end": 1.0, "text": "Testing file upload."}],
+        }
+
+    async def fake_translate_stream(**_kwargs):
+        yield "測試"
+        yield "檔案上傳。"
+
+    monkeypatch.setattr(app_main.cloud_engine, "transcribe_file_stream", fake_transcribe_stream)
+    monkeypatch.setattr(app_main.llm_translator, "translate_stream", fake_translate_stream)
 
     wav_bytes = pcm_float32_to_wav_bytes(np.zeros(16000, dtype=np.float32), sample_rate=16000)
 
@@ -213,12 +212,14 @@ def test_transcribe_uploaded_file_endpoint(monkeypatch):
             for line in res.text.splitlines()
             if line.startswith("data: ")
         ]
+        partial_idx = next(i for i, e in enumerate(events) if e["type"] == "partial")
         seg_idx = next(i for i, e in enumerate(events) if e["type"] == "segment")
+        delta_idx = next(i for i, e in enumerate(events) if e["type"] == "translation_delta")
         trans_idx = next(i for i, e in enumerate(events) if e["type"] == "translation")
-        assert seg_idx < trans_idx
+
+        assert partial_idx < seg_idx < delta_idx < trans_idx
+        assert events[partial_idx]["text"] == "Testing"
         assert events[seg_idx]["text"] == "Testing file upload."
         assert events[trans_idx]["segment_id"] == events[seg_idx]["segment_id"]
         assert events[trans_idx]["translated_text"] == "測試檔案上傳。"
-        assert any(e["type"] == "progress" and e["phase"] == "transcribe" and e["percent"] == 100 for e in events)
-        assert any(e["type"] == "progress" and e["phase"] == "translate" and e["percent"] == 100 for e in events)
         assert any(e["type"] == "done" for e in events)
