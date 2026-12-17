@@ -1092,6 +1092,7 @@ source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
     { name = "faster-whisper" },
+    { name = "httpx" },
     { name = "numpy" },
     { name = "openai" },
     { name = "pydantic-settings" },
@@ -1109,6 +1110,7 @@ dev = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.168.1" },
     { name = "faster-whisper", specifier = ">=1.2.1" },
+    { name = "httpx", specifier = ">=0.28.0" },
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "openai", specifier = ">=3.72.0" },
     { name = "pydantic-settings", specifier = ">=2.16.4" },
