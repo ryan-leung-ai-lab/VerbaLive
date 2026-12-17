@@ -156,6 +156,8 @@ async def ws_transcribe(websocket: WebSocket) -> None:
                         {
                             "type": "config_ack",
                             "backend": session.config.backend,
+                            "local_model": session.config.local_model,
+                            "cloud_model": session.config.cloud_model,
                             "language": session.config.language or "auto",
                             "task": session.config.task,
                         }

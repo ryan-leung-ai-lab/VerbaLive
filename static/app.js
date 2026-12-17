@@ -52,6 +52,27 @@
   let analyserNode = null;
   let animFrameId = null;
   let segments = [];
+  let serverLocalLoaded = false;
+  let serverLocalLoadedModel = "";
+  let serverLocalDevice = "auto";
+
+  function updateEngineBadge() {
+    const backend = getSelectedBackend();
+    if (backend === "cloud") {
+      const model = cloudModelInput.value.trim() || "whisper-large-v3";
+      engineBadge.textContent = `Cloud: ${model}`;
+      engineBadge.className = "badge ok";
+    } else {
+      const model = localModelSelect.value || "large-v3";
+      if (serverLocalLoaded && serverLocalLoadedModel === model) {
+        engineBadge.textContent = `Local: ${model} (${serverLocalDevice})`;
+        engineBadge.className = "badge ok";
+      } else {
+        engineBadge.textContent = `Local: ${model} (On-demand)`;
+        engineBadge.className = "badge warn";
+      }
+    }
+  }
 
   function showToast(msg) {
     toastEl.textContent = msg;
@@ -124,18 +145,11 @@
         langSelect.value = prevLang;
       }
 
+      serverLocalLoaded = Boolean(health.local.loaded);
+      serverLocalLoadedModel = health.local.model || "";
+      serverLocalDevice = health.local.device || "auto";
       localDeviceHint.textContent = `Device: ${health.local.device} (${health.local.compute_type})`;
-
-      if (health.local.loaded) {
-        engineBadge.textContent = `Local: ${health.local.model} (${health.local.device})`;
-        engineBadge.className = "badge ok";
-      } else if (cfg.backend === "cloud") {
-        engineBadge.textContent = `Cloud: ${cfg.cloud_model}`;
-        engineBadge.className = "badge ok";
-      } else {
-        engineBadge.textContent = `Local: ${health.local.model} (On-demand)`;
-        engineBadge.className = "badge warn";
-      }
+      updateEngineBadge();
     } catch (err) {
       engineBadge.textContent = "Engine: Unavailable";
       engineBadge.className = "badge warn";
@@ -320,6 +334,8 @@
           transcriptList.scrollTop = transcriptList.scrollHeight;
         } else if (msg.type === "final") {
           appendFinalSegment(msg);
+        } else if (msg.type === "config_ack") {
+          updateEngineBadge();
         } else if (msg.type === "error") {
           showToast(`Error: ${msg.message}`);
         }
@@ -389,6 +405,7 @@
   backendRadios.forEach((r) => {
     r.addEventListener("change", () => {
       setSelectedBackend(r.value);
+      updateEngineBadge();
       sendConfigIfConnected();
     });
   });
@@ -397,12 +414,23 @@
     btn.addEventListener("click", () => {
       baseUrlInput.value = btn.dataset.url;
       cloudModelInput.value = btn.dataset.model;
+      updateEngineBadge();
       sendConfigIfConnected();
       showToast(`Preset applied: ${btn.textContent}`);
     });
   });
 
-  [langSelect, taskSelect, localModelSelect, cloudModelInput, baseUrlInput, apiKeyInput].forEach(
+  localModelSelect.addEventListener("change", () => {
+    updateEngineBadge();
+    sendConfigIfConnected();
+  });
+
+  cloudModelInput.addEventListener("input", () => {
+    updateEngineBadge();
+    sendConfigIfConnected();
+  });
+
+  [langSelect, taskSelect, cloudModelInput, baseUrlInput, apiKeyInput].forEach(
     (el) => el.addEventListener("change", sendConfigIfConnected)
   );
 

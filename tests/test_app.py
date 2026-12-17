@@ -72,11 +72,21 @@ def test_websocket_config_and_ping():
             ws.send_json({"type": "ping"})
             assert ws.receive_json()["type"] == "pong"
 
-            ws.send_json({"type": "config", "backend": "cloud", "language": "zh"})
+            ws.send_json(
+                {
+                    "type": "config",
+                    "backend": "cloud",
+                    "language": "zh",
+                    "cloud_model": "whisper-large-v3-asr-fp16",
+                    "local_model": "large-v3-turbo",
+                }
+            )
             ack = ws.receive_json()
             assert ack["type"] == "config_ack"
             assert ack["backend"] == "cloud"
             assert ack["language"] == "zh"
+            assert ack["cloud_model"] == "whisper-large-v3-asr-fp16"
+            assert ack["local_model"] == "large-v3-turbo"
 
 
 def test_cloud_engine_mock():
