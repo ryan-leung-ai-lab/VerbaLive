@@ -78,15 +78,13 @@
           <div id="localSettings" class="sub-settings">
             <label>
               Local Model
-              <input type="text" id="localModelSelect" list="localModelList" value="large-v3" placeholder="e.g. large-v3 or HF model ID" />
-              <datalist id="localModelList">
-                <option value="large-v3">Best accuracy</option>
-                <option value="large-v3-turbo">Fast</option>
-                <option value="distil-large-v3">Distilled English</option>
-                <option value="medium"></option>
-                <option value="small"></option>
-                <option value="base"></option>
-              </datalist>
+              <div class="combobox" id="localModelCombobox">
+                <div class="combobox-input-wrap">
+                  <input type="text" id="localModelSelect" value="large-v3" placeholder="e.g. large-v3 or HF model ID" autocomplete="off" />
+                  <button type="button" id="localModelDropdownBtn" class="combobox-arrow" title="Show local models">▾</button>
+                </div>
+                <ul id="localModelMenu" class="combobox-menu hidden"></ul>
+              </div>
             </label>
             <p class="hint" id="localDeviceHint">Device: auto</p>
           </div>
@@ -109,11 +107,16 @@
             </label>
             <label>
               Model Name
-              <div class="input-row">
-                <input type="text" id="cloudModelInput" list="cloudModelList" value="whisper-large-v3" placeholder="Select or type model name" />
-                <button type="button" id="refreshModelsBtn" class="btn btn-ghost" title="Fetch models from /v1/models">Refresh</button>
+              <div class="combobox" id="cloudModelCombobox">
+                <div class="input-row">
+                  <div class="combobox-input-wrap">
+                    <input type="text" id="cloudModelInput" value="whisper-large-v3" placeholder="Select or type model name" autocomplete="off" />
+                    <button type="button" id="cloudModelDropdownBtn" class="combobox-arrow" title="Show models from /v1/models">▾</button>
+                  </div>
+                  <button type="button" id="refreshModelsBtn" class="btn btn-ghost" title="Fetch models from /v1/models">Refresh</button>
+                </div>
+                <ul id="cloudModelMenu" class="combobox-menu hidden"></ul>
               </div>
-              <datalist id="cloudModelList"></datalist>
             </label>
           </div>
         </div>

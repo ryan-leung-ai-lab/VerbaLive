@@ -13,11 +13,14 @@
   const localSettings = document.getElementById("localSettings");
   const cloudSettings = document.getElementById("cloudSettings");
   const localModelSelect = document.getElementById("localModelSelect");
+  const localModelDropdownBtn = document.getElementById("localModelDropdownBtn");
+  const localModelMenu = document.getElementById("localModelMenu");
   const localDeviceHint = document.getElementById("localDeviceHint");
   const baseUrlInput = document.getElementById("baseUrlInput");
   const apiKeyInput = document.getElementById("apiKeyInput");
   const cloudModelInput = document.getElementById("cloudModelInput");
-  const cloudModelList = document.getElementById("cloudModelList");
+  const cloudModelDropdownBtn = document.getElementById("cloudModelDropdownBtn");
+  const cloudModelMenu = document.getElementById("cloudModelMenu");
   const refreshModelsBtn = document.getElementById("refreshModelsBtn");
 
   const partialRange = document.getElementById("partialRange");
@@ -117,6 +120,116 @@
     }
   }
 
+  function createCombobox(inputEl, btnEl, menuEl, initialItems = [], onSelect = null) {
+    let items = initialItems;
+
+    function render(filterText = "") {
+      menuEl.innerHTML = "";
+      const q = filterText.trim().toLowerCase();
+      const filtered = q
+        ? items.filter((it) => it.value.toLowerCase().includes(q) || (it.label && it.label.toLowerCase().includes(q)))
+        : items;
+
+      if (filtered.length === 0) {
+        const empty = document.createElement("li");
+        empty.className = "combobox-empty";
+        empty.textContent = items.length === 0 ? "No models loaded (click Refresh or type manually)" : "No matching models";
+        menuEl.appendChild(empty);
+        return;
+      }
+
+      filtered.forEach((it) => {
+        const li = document.createElement("li");
+        li.className = "combobox-item";
+        if (inputEl.value.trim() === it.value) {
+          li.classList.add("active");
+        }
+        const nameSpan = document.createElement("span");
+        nameSpan.textContent = it.value;
+        li.appendChild(nameSpan);
+        if (it.label) {
+          const hintSpan = document.createElement("span");
+          hintSpan.className = "hint";
+          hintSpan.textContent = it.label;
+          li.appendChild(hintSpan);
+        }
+        li.addEventListener("mousedown", (e) => {
+          e.preventDefault();
+          inputEl.value = it.value;
+          close();
+          if (onSelect) onSelect(it.value);
+        });
+        menuEl.appendChild(li);
+      });
+    }
+
+    function open(showAll = true) {
+      render(showAll ? "" : inputEl.value);
+      menuEl.classList.remove("hidden");
+    }
+
+    function close() {
+      menuEl.classList.add("hidden");
+    }
+
+    btnEl.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (menuEl.classList.contains("hidden")) {
+        open(true);
+      } else {
+        close();
+      }
+    });
+
+    inputEl.addEventListener("focus", () => open(true));
+    inputEl.addEventListener("input", () => open(false));
+
+    document.addEventListener("click", (e) => {
+      if (!menuEl.contains(e.target) && e.target !== inputEl && e.target !== btnEl) {
+        close();
+      }
+    });
+
+    return {
+      setItems(newItems) {
+        items = newItems.map((it) => (typeof it === "string" ? { value: it } : it));
+        if (!menuEl.classList.contains("hidden")) {
+          render("");
+        }
+      },
+      close,
+    };
+  }
+
+  const localModelCombo = createCombobox(
+    localModelSelect,
+    localModelDropdownBtn,
+    localModelMenu,
+    [
+      { value: "large-v3", label: "Best accuracy" },
+      { value: "large-v3-turbo", label: "Fast" },
+      { value: "distil-large-v3", label: "Distilled EN" },
+      { value: "medium", label: "Medium" },
+      { value: "small", label: "Small" },
+      { value: "base", label: "Base" },
+    ],
+    () => {
+      updateEngineBadge();
+      sendConfigIfConnected();
+    }
+  );
+
+  const cloudModelCombo = createCombobox(
+    cloudModelInput,
+    cloudModelDropdownBtn,
+    cloudModelMenu,
+    [],
+    () => {
+      updateEngineBadge();
+      sendConfigIfConnected();
+    }
+  );
+
   async function fetchCloudModels(silent = false) {
     const baseUrl = baseUrlInput.value.trim();
     if (!baseUrl) return;
@@ -132,20 +245,18 @@
       });
       const data = await res.json();
       if (Array.isArray(data.models) && data.models.length > 0) {
-        cloudModelList.innerHTML = "";
-        data.models.forEach((modelId) => {
-          const opt = document.createElement("option");
-          opt.value = modelId;
-          cloudModelList.appendChild(opt);
-        });
+        cloudModelCombo.setItems(data.models);
         if (!cloudModelInput.value.trim()) {
           cloudModelInput.value = data.models[0];
           updateEngineBadge();
           sendConfigIfConnected();
         }
         if (!silent) showToast(`Loaded ${data.models.length} model(s) from /v1/models`);
-      } else if (!silent) {
-        showToast(data.error ? `Model list error: ${data.error}` : "No models returned from /v1/models");
+      } else {
+        cloudModelCombo.setItems([]);
+        if (!silent) {
+          showToast(data.error ? `Model list error: ${data.error}` : "No models returned from /v1/models");
+        }
       }
     } catch (err) {
       if (!silent) showToast(`Failed to fetch models: ${err.message}`);

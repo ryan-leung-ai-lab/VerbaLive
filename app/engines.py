@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 import ctranslate2
+import httpx
 import numpy as np
 from faster_whisper import WhisperModel
 from openai import AsyncOpenAI
@@ -191,11 +192,32 @@ class CloudOpenAIEngine:
         base_url: Optional[str] = None,
         api_key: Optional[str] = None,
     ) -> list[str]:
-        url = (base_url or self.default_base_url).strip()
-        key = (api_key or self.default_api_key or "not-needed").strip()
-        client = self._get_client(url, key)
-        resp = await client.models.list()
-        models = [m.id for m in getattr(resp, "data", []) if getattr(m, "id", None)]
+        url = (base_url or self.default_base_url).strip().rstrip("/")
+        if url.endswith("/v1"):
+            models_url = f"{url}/models"
+        else:
+            models_url = f"{url}/v1/models"
+
+        key = (api_key or self.default_api_key or "").strip()
+        headers = {"Authorization": f"Bearer {key}"} if key else {}
+
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(models_url, headers=headers)
+            resp.raise_for_status()
+            payload = resp.json()
+
+        raw_items = payload.get("data") if isinstance(payload, dict) else payload
+        if raw_items is None and isinstance(payload, dict):
+            raw_items = payload.get("models", [])
+
+        models: list[str] = []
+        for item in raw_items or []:
+            if isinstance(item, str):
+                models.append(item)
+            elif isinstance(item, dict):
+                model_id = item.get("id") or item.get("name") or item.get("model")
+                if model_id:
+                    models.append(str(model_id))
         return sorted(dict.fromkeys(models))
 
     async def transcribe(
