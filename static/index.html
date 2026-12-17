@@ -75,10 +75,10 @@
             </label>
             <label>
               API Key
-              <input type="password" id="apiKeyInput" placeholder="sk-... (or set OPENAI_API_KEY in .env)" />
+              <input type="password" id="apiKeyInput" placeholder="Leave blank or enter API key" />
             </label>
             <label>
-              Model Name
+              ASR Model
               <div class="input-row">
                 <select id="cloudModelSelect">
                   <option value="whisper-large-v3-asr-fp16">whisper-large-v3-asr-fp16</option>
@@ -87,7 +87,7 @@
                 <button type="button" id="refreshModelsBtn" class="btn btn-ghost" title="Fetch models from /v1/models">Refresh</button>
               </div>
             </label>
-            <input type="text" id="cloudModelCustomInput" class="hidden" placeholder="Enter custom model name" />
+            <input type="text" id="cloudModelCustomInput" class="hidden" placeholder="Enter custom ASR model name" />
           </div>
         </div>
 
@@ -100,7 +100,7 @@
             </label>
             <label>
               API Key
-              <input type="password" id="translationApiKeyInput" placeholder="not-needed or API key" />
+              <input type="password" id="translationApiKeyInput" placeholder="Leave blank or enter API key" />
             </label>
             <label>
               LLM Model
